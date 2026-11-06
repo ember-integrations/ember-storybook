@@ -6,7 +6,12 @@ import { resolveTsconfigBase, runTypeDoc } from './docgen/docgen';
 import { parseStoryFile, type StoryFile } from './parser';
 import { Default } from './shared';
 
-import type { BlockInfo, BlockParam, ComponentSignature } from 'ember-docgen';
+import type {
+  BlockInfo,
+  BlockParam,
+  ComponentSignature,
+  ComponentSignatureMap
+} from 'ember-docgen';
 import type { ComponentManifest, ComponentsManifest, IndexEntry } from 'storybook/internal/types';
 
 function cell(text: string): string {
@@ -152,6 +157,15 @@ export function componentFileOf(parsed: StoryFile | undefined): string | undefin
   return parsed?.component.file ? path.resolve(parsed.component.file) : undefined;
 }
 
+/** Extracted signatures keyed by absolute path; extraction keys them by the tsconfig's directory. */
+export function byAbsolutePath(
+  extracted: ComponentSignatureMap
+): Map<string, Record<string, ComponentSignature>> {
+  const base = resolveTsconfigBase() ?? process.cwd();
+
+  return new Map(Object.entries(extracted).map(([file, sigs]) => [path.resolve(base, file), sigs]));
+}
+
 /** A story file's component, as agents read it. */
 export interface ComponentDocs {
   name: string;
@@ -248,11 +262,8 @@ export async function buildComponentsManifest(entries: IndexEntry[]): Promise<Co
   }
 
   const componentFiles = new Set(storyFiles.values().map(componentFileOf).filter(Boolean));
-  // runTypeDoc keys files relative to the tsconfig's directory.
-  const base = resolveTsconfigBase() ?? process.cwd();
-  const extracted = await runTypeDoc(componentFiles.values().toArray() as string[]);
-  const signatures = new Map(
-    Object.entries(extracted).map(([file, sigs]) => [path.resolve(base, file), sigs])
+  const signatures = byAbsolutePath(
+    await runTypeDoc(componentFiles.values().toArray() as string[])
   );
   const components: Record<string, ComponentManifest> = {};
 
