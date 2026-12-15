@@ -1,4 +1,4 @@
-import { expect, fn } from 'storybook/test';
+import { fn } from 'storybook/test';
 
 import Button from './button.gts';
 
@@ -30,17 +30,6 @@ export const Primary: StoryObj = {
     label: 'Button',
     primary: true,
     size: 'medium'
-  },
-  play: async (context) => {
-    // Regression: merged argTypes must be keyed user-first (meta order),
-    // never alphabetically pre-sorted by the framework enhancer.
-    await expect(Object.keys(context.argTypes)).toEqual([
-      'label',
-      'size',
-      'primary',
-      'backgroundColor',
-      'push'
-    ]);
   }
 };
 

@@ -9,7 +9,7 @@ import type { StorySource } from '../../node/types';
 import type { StoryFn } from '../public-types';
 import type { EmberRenderer } from '../types';
 import type { BlockInfo, ComponentSignature } from 'ember-docgen';
-import type { Args, ArgTypes, DecoratorFunction } from 'storybook/internal/types';
+import type { Args, DecoratorFunction } from 'storybook/internal/types';
 
 const data = emberData as Record<
   string,
@@ -35,28 +35,26 @@ function skipSourceRender(context: Parameters<DecoratorFunction<EmberRenderer>>[
   return (!isArgsStory || sourceParams?.code) ?? sourceParams?.type === SourceType.CODE;
 }
 
-export function toArgument(key: string, value: unknown, argTypes: ArgTypes): string | undefined {
-  if (value !== undefined && value !== null) {
-    if (typeof value === 'string') {
-      return `@${key}=${JSON.stringify(value)}`;
-    }
-
-    if (typeof value === 'number' || typeof value === 'boolean') {
-      return `@${key}={{${String(value)}}}`;
-    }
-
-    if (Object.hasOwn(argTypes, key)) {
-      return `@${key}={{@${key}}}`;
-    }
-
+/**
+ * A string, number or boolean is written inline and `null` is left out; any
+ * other value is passed on as `@key={{@key}}`. Up to Storybook 10 that
+ * depended on the key having an argType, which core inferred for every
+ * initial arg; 11 keeps argTypes out of the story context.
+ */
+export function toArgument(key: string, value: unknown): string | undefined {
+  if (value === null) {
     return undefined;
   }
 
-  if (value === undefined && Object.hasOwn(argTypes, key)) {
-    return `@${key}={{@${key}}}`;
+  if (typeof value === 'string') {
+    return `@${key}=${JSON.stringify(value)}`;
   }
 
-  return undefined;
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return `@${key}={{${String(value)}}}`;
+  }
+
+  return `@${key}={{@${key}}}`;
 }
 
 function generateBlockContent(blockInfo: BlockInfo): string {
@@ -165,7 +163,6 @@ export function resolveTemplateArgs(template: string, args: Args): string {
 export function generateSource(
   component: { name?: string },
   args: Args,
-  argTypes: ArgTypes,
   storyId?: string
 ): string | undefined {
   const meta = storyId ? getByStoryId()[storyId] : undefined;
@@ -184,7 +181,7 @@ export function generateSource(
 
   const propsArray = Object.entries(args)
     .filter(([k]) => !sig || !Object.hasOwn(sig.blocks, k))
-    .map(([k, v]) => toArgument(k, v, argTypes))
+    .map(([k, v]) => toArgument(k, v))
     .filter(Boolean);
 
   const blockCode = sig ? generateBlockSourceCode(sig, args, '') : '';
@@ -222,8 +219,7 @@ export const sourceDecorator: DecoratorFunction<EmberRenderer> = (storyFn, conte
     const renderedForSource = isEmberStoryResult(rendered) ? rendered.component : rendered;
 
     if (!skipSourceRender(context)) {
-      const code =
-        generateSource(renderedForSource, context.args, context.argTypes, context.id) ?? undefined;
+      const code = generateSource(renderedForSource, context.args, context.id) ?? undefined;
 
       void emitTransformCode(code, context);
       source.current = code;

@@ -41,7 +41,7 @@ pnpm --filter ember-storybook lint:types   # ember-tsc --noEmit (after solution 
 ### Demo (ember-storybook consumer)
 
 ```bash
-cd demo && pnpm sb --no-open                          # Storybook dev server, headless, :6006
+cd demo && pnpm sb                                    # Storybook dev server, headless, :6006
 cd demo && pnpm build-storybook                       # static build -> storybook-static/
 cd demo && pnpm test                                  # vitest (unit)
 # browser smoke tests (addon-vitest + Playwright): see Testing & regression
@@ -52,7 +52,7 @@ cd demo && pnpm test                                  # vitest (unit)
 See [CSF-next](https://storybook.js.org/docs/api/csf/csf-next).
 
 ```bash
-cd csf-next-demo && pnpm sb --no-open                 # Storybook dev, headless (CSF Next stories)
+cd csf-next-demo && pnpm sb                           # Storybook dev, headless (CSF Next stories)
 cd csf-next-demo && pnpm build-storybook              # static build
 cd csf-next-demo && pnpm test                         # browser smoke tests (renders CSF Next stories)
 ```
@@ -63,7 +63,7 @@ classic CSF. The two demos share the same addon build; keep both green.
 
 ## Playwright MCP & Storybook
 
-- Start Storybook: `pnpm exec storybook dev --no-open` (background it, log to a file inside the repo). The port is dynamic — read the "Local:" line from the log.
+- Start Storybook: `pnpm exec storybook dev` (background it, log to a file inside the repo). The port is dynamic — read the "Local:" line from the log.
 - Don't pass `--port` (fails) or `--quiet` (suppresses the URL output).
 - Browser is headless (`chrome-for-testing`)
 - Always shut down Storybook and the Playwright browser when done.
@@ -102,7 +102,7 @@ every fix**. Three test layers:
    `composeStory`, `renderToCanvas` smoke) executed through the demo's
    Playwright/vitest project. This is the ideal guard for
    render-to-canvas regressions (#27, #31). Configured in `demo/vite.config.js`
-   (`storybookScript: 'pnpm storybook --no-open'`).
+   (`storybookScript: 'pnpm storybook'`).
 3. **Packaged-consumer build** — CI job `packaged-consumer` in
    `.github/workflows/ci.yml`: re-installs the workspace with
    `pnpm install --config.inject-workspace-packages=true --config.dedupe-injected-deps=false`

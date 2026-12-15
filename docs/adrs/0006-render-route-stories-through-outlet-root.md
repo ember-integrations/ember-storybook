@@ -204,9 +204,10 @@ Two findings drove the implementation:
    framework-declared globals (and, notably, `renderToCanvas` itself). Route
    stories are therefore only as portable as the framework's existing annotation
    mechanism.
-2. **`defaultValue` is enough to seed the global.** `GlobalsStore.set()` computes
-   `initialGlobals = { ...getValuesFromGlobalTypes(globalTypes), ...globals }`, so
-   shipping no `initialGlobals` leaves the key free for a project to override.
+2. **The framework ships the default as `initialGlobals`.** Storybook merges a
+   project's `initialGlobals` over it, so a project can still change the starting
+   value. Up to Storybook 10 the global type's `defaultValue` seeded it instead
+   (`getValuesFromGlobalTypes`); Storybook 11 removed `defaultValue`.
 
 ### Consequences
 

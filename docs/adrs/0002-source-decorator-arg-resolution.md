@@ -39,8 +39,8 @@ Only `args` entries are iterated. Each entry is formatted as follows:
 |---|---|
 | `string` | `@key="value"` |
 | `number` / `boolean` | `@key={{42}}` / `@key={{true}}` |
-| Function / object (in argTypes) | `@key={{@key}}` (passthrough reference) |
-| Function / object (not in argTypes) | omitted |
+| `null` | omitted |
+| Anything else (function, object, `undefined`) | `@key={{@key}}` (passthrough reference) |
 
 Inline templates (`render()` with `<template>`) follow the same resolution logic via `resolveTemplateArgs`: `{{args.key}}` is substituted with the actual value, or with `{{@key}}` when the arg is not present in runtime args.
 
@@ -52,7 +52,7 @@ Inline templates (`render()` with `<template>`) follow the same resolution logic
 
 ### Confirmation
 
-`generateSource` iterates `Object.entries(args)` — verified by unit tests. The `toArgument` helper returns `@key={{@key}}` for any arg value that isn't string/number/boolean but has a matching key in `argTypes`.
+`generateSource` iterates `Object.entries(args)` — verified by unit tests. The `toArgument` helper returns `@key={{@key}}` for any arg value that isn't a string, number, boolean or `null`. Up to Storybook 10 it also required a matching key in `argTypes`, which core inferred for every initial arg; Storybook 11 keeps `argTypes` out of the story context.
 
 ## More Information
 

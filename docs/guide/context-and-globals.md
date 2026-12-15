@@ -102,7 +102,6 @@ const preview: Preview = {
   globalTypes: {
     locale: {
       description: 'Internationalization locale (ember-intl)',
-      defaultValue: 'en',
       toolbar: {
         title: 'Locale',
         icon: 'globe',
@@ -114,6 +113,7 @@ const preview: Preview = {
       },
     },
   },
+  initialGlobals: { locale: 'en' },
   parameters: {
     ember: {
       app: createApp,

@@ -107,41 +107,30 @@ import {
 
 describe('toArgument', () => {
   test('formats a string value', () => {
-    expect(toArgument('name', 'Alice', {})).toBe('@name="Alice"');
+    expect(toArgument('name', 'Alice')).toBe('@name="Alice"');
   });
 
   test('formats a number value', () => {
-    expect(toArgument('count', 42, {})).toBe('@count={{42}}');
+    expect(toArgument('count', 42)).toBe('@count={{42}}');
   });
 
   test('formats a boolean true value', () => {
-    expect(toArgument('active', true, {})).toBe('@active={{true}}');
+    expect(toArgument('active', true)).toBe('@active={{true}}');
   });
 
   test('formats a boolean false value', () => {
-    expect(toArgument('active', false, {})).toBe('@active={{false}}');
+    expect(toArgument('active', false)).toBe('@active={{false}}');
   });
 
   test('returns undefined for null', () => {
     // eslint-disable-next-line unicorn/no-null
-    expect(toArgument('x', null, {})).toBeUndefined();
+    expect(toArgument('x', null)).toBeUndefined();
   });
 
-  test('returns undefined for undefined', () => {
-    expect(toArgument('x', undefined, {})).toBeUndefined();
-  });
-
-  test('returns @key={{@key}} for function values if key is in argTypes', () => {
-    expect(toArgument('push', vi.fn(), { push: { action: true } })).toBe('@push={{@push}}');
-  });
-
-  test('returns undefined for function/object values not in argTypes', () => {
-    expect(toArgument('fn', vi.fn(), {})).toBeUndefined();
-    expect(toArgument('obj', { foo: 1 }, {})).toBeUndefined();
-  });
-
-  test('returns @key={{@key}} for undefined values if key is in argTypes', () => {
-    expect(toArgument('user', undefined, { user: {} })).toBe('@user={{@user}}');
+  test('passes on function, object and undefined values', () => {
+    expect(toArgument('push', vi.fn())).toBe('@push={{@push}}');
+    expect(toArgument('obj', { foo: 1 })).toBe('@obj={{@obj}}');
+    expect(toArgument('user', undefined)).toBe('@user={{@user}}');
   });
 });
 
@@ -185,36 +174,31 @@ describe('resolveTemplateArgs', () => {
 
 describe('generateSource', () => {
   test('returns resolved inline template when storyId matches meta', () => {
-    const result = generateSource({}, { name: 'World' }, {}, 'test--hello');
+    const result = generateSource({}, { name: 'World' }, 'test--hello');
 
     expect(result).toBe('<Greeting @name="World" />');
   });
 
   test('falls back to component-name invocation when no inline template', () => {
-    const result = generateSource({}, { name: 'Alice' }, {}, 'test--plain');
+    const result = generateSource({}, { name: 'Alice' }, 'test--plain');
 
     expect(result).toBe('<Button @name="Alice" />');
   });
 
   test('formats with many args on multiple lines', () => {
-    const result = generateSource(
-      {},
-      { a: '1', b: '2', c: '3', d: '4' },
-      { a: {}, b: {}, c: {}, d: {} },
-      'test--many'
-    );
+    const result = generateSource({}, { a: '1', b: '2', c: '3', d: '4' }, 'test--many');
 
     expect(result).toBe('<Card\n  @a="1"\n  @b="2"\n  @c="3"\n  @d="4"\n/>');
   });
 
   test('formats with 3 or fewer args on one line', () => {
-    const result = generateSource({}, { a: '1', b: '2' }, { a: {}, b: {} }, 'test--few');
+    const result = generateSource({}, { a: '1', b: '2' }, 'test--few');
 
     expect(result).toBe('<Test @a="1" @b="2" />');
   });
 
   test('<Name /> when there are no args', () => {
-    const result = generateSource({}, {}, {}, 'test--noprops');
+    const result = generateSource({}, {}, 'test--noprops');
 
     expect(result).toBe('<NoProp />');
   });
@@ -223,7 +207,6 @@ describe('generateSource', () => {
     const result = generateSource(
       { name: '(unknown template-only component)' },
       {},
-      {},
       'test--unknown'
     );
 
@@ -231,12 +214,7 @@ describe('generateSource', () => {
   });
 
   test('includes action args as @key={{@key}}', () => {
-    const result = generateSource(
-      {},
-      { name: 'Alice', push: vi.fn() },
-      { name: {}, push: { action: true } },
-      'test--actions'
-    );
+    const result = generateSource({}, { name: 'Alice', push: vi.fn() }, 'test--actions');
 
     expect(result).toBe('<Button @name="Alice" @push={{@push}} />');
   });
@@ -244,21 +222,20 @@ describe('generateSource', () => {
   test('resolves the real component name for default-imported components', () => {
     const result = generateSource(
       { name: 'Button' },
-      { label: 'Hello' },
-      { label: {} },
+      { label: 'Hello', onSave: vi.fn() },
       'test--default'
     );
 
-    expect(result).toBe('<Button @label="Hello" />');
+    expect(result).toBe('<Button @label="Hello" @onSave={{@onSave}} />');
   });
 });
 
 describe('generateSource with several default-exported components', () => {
   test("uses the story's own component signature", () => {
-    expect(generateSource({}, { label: 'Home' }, { label: {} }, 'test--no-block')).toBe(
+    expect(generateSource({}, { label: 'Home' }, 'test--no-block')).toBe(
       '<Breadcrumb @label="Home" />'
     );
-    expect(generateSource({}, {}, {}, 'test--with-block')).toContain('<:default as |item|>');
+    expect(generateSource({}, {}, 'test--with-block')).toContain('<:default as |item|>');
   });
 });
 
@@ -270,13 +247,19 @@ describe('sourceDecorator', () => {
     const context = {
       id: 'example-page--japanese',
       args: {},
-      argTypes: {},
+      // Storybook 11 throws when a decorator reads them.
+      get argTypes(): never {
+        throw new Error('argTypes is not part of the story context');
+      },
       parameters: { docs: { source: { type: SourceType.DYNAMIC } } },
       originalStoryFn: () => originalComponent
     } as unknown as Parameters<typeof sourceDecorator>[1];
 
     sourceDecorator(() => decoratedComponent, context);
 
-    expect(emitTransformCode).toHaveBeenCalledWith('<OriginalPage />', context);
+    const [code, passedContext] = vi.mocked(emitTransformCode).mock.lastCall ?? [];
+
+    expect(code).toBe('<OriginalPage />');
+    expect(passedContext).toBe(context);
   });
 });

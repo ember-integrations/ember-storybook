@@ -19,7 +19,7 @@ hero:
 
 features:
   - title: Built for modern Ember
-    details: Ember 6.8+ with Vite and Storybook 10.
+    details: Ember 6.8+ with Vite and Storybook 11.
   - title: Controls from your signatures
     details: Auto generated Controls and Signature for your components.
   - title: Stories, tests, docs — one source

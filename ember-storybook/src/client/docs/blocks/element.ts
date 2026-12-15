@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react';
-import { styled } from 'storybook/theming';
+import { styled } from 'storybook/theming/emotion';
 
 import { isHtmlElement } from './ui';
 

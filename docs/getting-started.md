@@ -7,7 +7,8 @@ A brief introduction setting up ember and storybook.
 | Package        | Version   |
 | -------------- | --------- |
 | `ember-source` | `>=6.8.0` |
-| `storybook`    | `^10.0.0` |
+| `storybook`    | `^11.0.0` |
+| `vite`         | `>=6.3.0` |
 
 Your app should be an Ember app built with Vite.
 

@@ -10,7 +10,7 @@ This guide helps you step-by-step to migrate from `@storyboo/ember` to `ember-st
 | `@storybook/ember`            | `ember-storybook`       |
 | ----------------------------- | ----------------------- |
 | Ember v3                      | Ember v6.8              |
-| Storybook < 10                | Storybook v10           |
+| Storybook < 10                | Storybook v11           |
 | Classic Build only            | Vite                    |
 | Requires an Ember app running | Spins up an App for you |
 
@@ -38,7 +38,7 @@ bun remove @storybook/ember && bun add -d storybook ember-storybook
 
 :::
 
-Storybook 10 is required — run the upgrade first if you're on an older Storybook:
+Storybook 11 is required — run the upgrade first if you're on an older Storybook:
 
 ::: code-group
 
