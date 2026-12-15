@@ -246,17 +246,28 @@ describe('buildRouteOutletState', () => {
   });
 });
 
+// The container entries the classic outlet root needs.
+const CLASSIC_OUTLET_ROOT = new Set(['view:-outlet', 'template:-outlet']);
+
 describe('outletRootSupported', () => {
-  test('true when the container still has a view:-outlet factory', () => {
-    const classic = { factoryFor: (name: string) => (name === 'view:-outlet' ? {} : undefined) };
+  test('true when the container still has the outlet view and template', () => {
+    const classic = {
+      factoryFor: (name: string) => (CLASSIC_OUTLET_ROOT.has(name) ? {} : undefined)
+    };
 
     expect(outletRootSupported(classic)).toBe(true);
   });
 
-  test('false when the build dropped it (ember-source >= 7.5.0)', () => {
+  test('false when the build has neither', () => {
     const modern = { factoryFor: vi.fn() };
 
     expect(outletRootSupported(modern)).toBe(false);
+  });
+
+  test('false when only the throwing view:-outlet stub is left (ember-source >= 7.5.0)', () => {
+    const stub = { factoryFor: (name: string) => (name === 'view:-outlet' ? {} : undefined) };
+
+    expect(outletRootSupported(stub)).toBe(false);
   });
 });
 
@@ -273,7 +284,7 @@ function fakeInstance(
   const rootElement = 'rootElement' in opts ? opts.rootElement : { tag: 'element' };
 
   return {
-    factoryFor: (name: string) => (classic && name === 'view:-outlet' ? {} : undefined),
+    factoryFor: (name: string) => (classic && CLASSIC_OUTLET_ROOT.has(name) ? {} : undefined),
     renderRootComponent: hasRootRender ? vi.fn() : undefined,
     rootElement
   };

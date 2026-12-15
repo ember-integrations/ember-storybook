@@ -264,10 +264,12 @@ job; the story API itself was already shaped for this world.
 Chosen: **keep both backends behind one API, selected by a container probe.**
 
 - The backend is decided at mount time by `outletRootSupported()`
-  (`factoryFor('view:-outlet')`), not by `VERSION`: `ember-beta` (7.4) still
-  ships the view while `ember-alpha` (7.5) does not, so no version comparison
-  can separate them; the app's ember-source always agrees between its template
-  compiler and its runtime.
+  (`factoryFor('view:-outlet')` and `factoryFor('template:-outlet')`), not by
+  `VERSION`: `ember-beta` (7.4) still ships the view while `ember-alpha` (7.5)
+  does not, so no version comparison can separate them; the app's ember-source
+  always agrees between its template compiler and its runtime. The 7.5.0
+  release put `view:-outlet` back as a stub whose `create()` throws, so the
+  probe also needs `template:-outlet`, which stayed gone.
 - Classic backend (≤ 7.4): untouched — Option 1 as decided above.
 - RFC 1099 backend (≥ 7.5-alpha.2): route stories are plain
   `renderComponent(component, { args: { model, controller, outlet } })`
@@ -340,7 +342,7 @@ router's renderer when the build asks for it.**
   say) replaces the empty one. Its teardown is the app's: the renderer is
   destroyable with its owner, the same lifecycle the classic outlet root had.
 - The trigger is a probe, not a version — `routerRendererPrimingSupported()`:
-  no classic `view:-outlet`, an instance `renderRootComponent` to call, and a
+  no classic outlet root, an instance `renderRootComponent` to call, and a
   resolved `rootElement`. Builds whose `{{outlet}}` would resolve without the
   keyword are primed too; `RouterResolver` resolves everything `ResolverImpl`
   does, so priming is a superset there.

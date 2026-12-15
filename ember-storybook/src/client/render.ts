@@ -204,7 +204,7 @@ async function mountStory({
   // Ember build provides (the app's ember-source picks both the template
   // compilation and the runtime, so they always agree):
   //
-  // - classic (`view:-outlet` present): `{{outlet}}` is the `-outlet` keyword
+  // - classic (outlet root present): `{{outlet}}` is the `-outlet` keyword
   //   reading Glimmer's dynamic scope, which `renderComponent` never populates
   //   — so the template goes through Ember's own outlet root instead, with the
   //   story as `outlets.main` (the toolbar decides hole vs placeholder, an
