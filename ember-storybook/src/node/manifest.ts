@@ -3,8 +3,9 @@ import path from 'node:path';
 
 import { componentSource, resolveTemplateArgs } from '../client/docs/source-code';
 import { byAbsolutePath, runTypeDoc } from './docgen/docgen';
-import { parseStoryFile, type StoryFile } from './parser';
+import { parseStoryFile, type StaticDocs, type StoryFile } from './parser';
 import { Default } from './shared';
+import { mergeArgs } from './static-value';
 
 import type { BlockInfo, BlockParam, ComponentSignature } from 'ember-docgen';
 import type { ComponentManifest, ComponentsManifest, IndexEntry } from 'storybook/internal/types';
@@ -175,6 +176,17 @@ export interface StoryExample {
   snippet: string;
 }
 
+// An arg set to a value the parser can't read, such as a `fn()` spy: a snippet
+// passes it through as `{{@name}}`.
+const passedThrough = Symbol('passed through');
+
+function argsOf(docs: StaticDocs | undefined): Record<string, unknown> {
+  return {
+    ...Object.fromEntries((docs?.argNames ?? []).map((name) => [name, passedThrough])),
+    ...docs?.args
+  };
+}
+
 /** Each story's example: its own template, else the component invoked with its args. */
 export function storyExamples(
   parsed: StoryFile | undefined,
@@ -188,10 +200,20 @@ export function storyExamples(
       .map((entry) => {
         const story = parsed?.stories.find((candidate) => candidate.id === entry.id);
         const docs = parsed?.docs.stories[entry.id];
-        const args = { ...parsed?.docs.args, ...docs?.args };
+        // An unset arg can be left out only when the parser saw every arg set.
+        const omitUnset = parsed?.docs.argNames !== undefined && docs?.argNames !== undefined;
         const snippet = story?.inlineTemplate
-          ? resolveTemplateArgs(story.inlineTemplate, args)
-          : componentSource(component.name, component.signature, args, {});
+          ? resolveTemplateArgs(
+              story.inlineTemplate,
+              { ...argsOf(parsed?.docs), ...argsOf(docs) },
+              { omitUnset }
+            )
+          : componentSource(
+              component.name,
+              component.signature,
+              mergeArgs(parsed?.docs.args ?? {}, docs?.args ?? {}, docs?.argNames),
+              {}
+            );
 
         return { id: entry.id, name: entry.name, description: docs?.description, snippet };
       })

@@ -79,23 +79,33 @@ export function generateBlockSourceCode(
 
 /**
  * Fill a story template's `{{args.name}}` with the story's values: as an
- * attribute or argument value (`@name="Ada"`) or as text (`Hello, Ada`).
+ * attribute or argument value (`@name="Ada"`) or as text (`Hello, Ada`). A
+ * value it can't print passes through as `{{@name}}`. An attribute or argument
+ * bound to an arg without a value is left out, unless `omitUnset` is false.
  */
-export function resolveTemplateArgs(template: string, args: Args): string {
+export function resolveTemplateArgs(
+  template: string,
+  args: Args,
+  { omitUnset = true }: { omitUnset?: boolean } = {}
+): string {
   return template.replaceAll(
-    /(=)?\{\{args\.(\w+)\}\}/g,
-    (_match, assign: string | undefined, key: string) => {
+    /(\s+[^\s"'<>/={}]+=)?\{\{args\.(\w+)\}\}/g,
+    (_match, binding: string | undefined, key: string) => {
       const value = (args as Record<string, unknown>)[key];
 
       if (typeof value === 'string') {
-        return assign ? `=${JSON.stringify(value)}` : value;
+        return binding ? `${binding}${JSON.stringify(value)}` : value;
       }
 
       if (typeof value === 'number' || typeof value === 'boolean') {
-        return assign ? `={{${String(value)}}}` : String(value);
+        return binding ? `${binding}{{${String(value)}}}` : String(value);
       }
 
-      return `${assign ?? ''}{{@${key}}}`;
+      if (binding && omitUnset && (value === undefined || value === null)) {
+        return '';
+      }
+
+      return `${binding ?? ''}{{@${key}}}`;
     }
   );
 }

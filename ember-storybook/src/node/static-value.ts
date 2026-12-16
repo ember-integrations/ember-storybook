@@ -39,6 +39,10 @@ function evaluate(node: Node): unknown {
       return undefined;
     }
 
+    case 'Identifier': {
+      return node.name === 'undefined' ? undefined : NOT_STATIC;
+    }
+
     case 'TemplateLiteral': {
       const quasis = node.quasis as Node[];
 
@@ -104,6 +108,30 @@ export function staticProperties(node: unknown): Record<string, unknown> {
   return result;
 }
 
+/**
+ * The names of an object literal's properties, static or not; undefined when a
+ * spread or a computed key hides some.
+ */
+export function propertyNames(node: unknown): string[] | undefined {
+  if (node === undefined) return [];
+  if (!isNode(node) || node.type !== 'ObjectExpression') return undefined;
+
+  const names: string[] = [];
+
+  for (const property of node.properties as Node[]) {
+    const key =
+      property.type === 'ObjectProperty' || property.type === 'ObjectMethod'
+        ? propertyKey(property)
+        : undefined;
+
+    if (key === undefined) return undefined;
+
+    names.push(key);
+  }
+
+  return names;
+}
+
 function staticPropertyNode(node: unknown, name: string): Node | undefined {
   if (!isNode(node) || node.type !== 'ObjectExpression') return undefined;
 
@@ -117,6 +145,22 @@ function staticPropertyNode(node: unknown, name: string): Node | undefined {
 }
 
 /** `parameters.docs.description.<kind>`, when it's a string literal. */
+/**
+ * `base`'s args with a story's own over them. Of `names`, the args the story
+ * sets, one it sets to a value it can't read drops the base's.
+ */
+export function mergeArgs(
+  base: Record<string, unknown>,
+  own: Record<string, unknown>,
+  names: string[] | undefined
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries({ ...base, ...own }).filter(
+      ([name]) => Object.hasOwn(own, name) || !names?.includes(name)
+    )
+  );
+}
+
 export function docsDescription(
   parameters: unknown,
   kind: 'component' | 'story'

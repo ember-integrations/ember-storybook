@@ -134,12 +134,12 @@ describe('resolveTemplateArgs', () => {
     expect(result).toBe('<Toggle @active={{true}} />');
   });
 
-  test('replaces unresolvable {{args.key}} with {{@key}}', () => {
+  test('leaves out an argument the story leaves unset', () => {
     const result = resolveTemplateArgs('<Greeting @name={{args.name}} @title={{args.title}} />', {
       name: 'Alice'
     });
 
-    expect(result).toBe('<Greeting @name="Alice" @title={{@title}} />');
+    expect(result).toBe('<Greeting @name="Alice" />');
   });
 
   test('handles multiple occurrences of the same arg', () => {

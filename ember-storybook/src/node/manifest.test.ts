@@ -144,4 +144,59 @@ describe('storyExamples', () => {
       }
     ]);
   });
+
+  test('passes through args it cannot read, and leaves out unset ones only when it saw every arg', () => {
+    const template =
+      '<List @label={{args.label}} @onSelect={{args.onSelect}} @title={{args.title}} />';
+    const parsed = storyFile({
+      stories: [
+        { id: 'list--known', inlineTemplate: template },
+        { id: 'list--spread', inlineTemplate: template }
+      ] as StoryFile['stories'],
+      docs: {
+        args: { label: 'Fruit' },
+        argNames: ['label', 'onSelect'],
+        stories: {
+          'list--known': { args: {}, argNames: [] },
+          'list--spread': { args: {} }
+        }
+      }
+    });
+    const component = { name: 'List', signature: undefined };
+
+    expect(
+      storyExamples(parsed, component, [entry('list--known'), entry('list--spread')]).map(
+        (example) => example.snippet
+      )
+    ).toEqual([
+      '<List @label="Fruit" @onSelect={{@onSelect}} />',
+      '<List @label="Fruit" @onSelect={{@onSelect}} @title={{@title}} />'
+    ]);
+  });
+
+  test('invokes a component without a template with only the args it can read', () => {
+    const parsed = storyFile({
+      docs: {
+        args: { label: 'Fruit' },
+        argNames: ['label', 'default'],
+        stories: {
+          'list--plain': { args: {}, argNames: [] },
+          'list--spy': { args: {}, argNames: ['label'] }
+        }
+      }
+    });
+    const listSignature = {
+      args: {},
+      blocks: { default: { params: [] } },
+      element: undefined,
+      style: { customProperties: {}, parts: {} }
+    };
+
+    expect(
+      storyExamples(parsed, { name: 'List', signature: listSignature }, [
+        entry('list--plain'),
+        entry('list--spy')
+      ]).map((example) => example.snippet)
+    ).toEqual(['<List @label="Fruit" />', '<List />']);
+  });
 });

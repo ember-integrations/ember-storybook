@@ -42,7 +42,7 @@ Only `args` entries are iterated. Each entry is formatted as follows:
 | Function / object (in argTypes) | `@key={{@key}}` (passthrough reference) |
 | Function / object (not in argTypes) | omitted |
 
-Inline templates (`render()` with `<template>`) follow the same resolution logic via `resolveTemplateArgs`: `{{args.key}}` is substituted with the actual value, or with `{{@key}}` when the arg is not present in runtime args.
+Inline templates (`render()` with `<template>`) follow the same resolution logic via `resolveTemplateArgs`: `{{args.key}}` is substituted with the actual value, or with `{{@key}}` for a value it can't print. An attribute or argument bound to an arg without a value is left out, even where passing an attribute `undefined` removes the component's own: Storybook drops undefined args as controls change, so a cleared arg and an unset one look the same. The components manifest reads args from source, and leaves one out only where it can name every arg the story sets, inherited ones included.
 
 ### Consequences
 
