@@ -326,10 +326,11 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
     docs = {
       args: staticProperties(csf._metaAnnotations.args),
       description: docsDescription(csf._metaAnnotations.parameters, 'component'),
+      // Keyed by export name: a story's `name` is its display name
+      // (`WithLayer` -> "With Layer").
       stories: Object.fromEntries(
-        stories.map((story) => {
-          const exportName = story.localName ?? story.name;
-          const annotations = exportName ? (csf._storyAnnotations[exportName] ?? {}) : {};
+        Object.entries(csf._stories).map(([exportName, story]) => {
+          const annotations = csf._storyAnnotations[exportName] ?? {};
 
           return [
             story.id,
