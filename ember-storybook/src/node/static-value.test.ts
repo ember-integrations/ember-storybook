@@ -26,6 +26,8 @@ export const Loud: StoryObj = {
 };
 
 export const Plain: StoryObj = {};
+
+export const WithLongName: StoryObj = { args: { name: 'Grace' } };
 `.trim()
     });
 
@@ -42,6 +44,10 @@ export const Plain: StoryObj = {};
       description: 'Shouts.'
     });
     expect(result.docs.stories[idOf('Plain')]).toEqual({ args: {}, description: undefined });
+    expect(result.docs.stories[idOf('With Long Name')]).toEqual({
+      args: { name: 'Grace' },
+      description: undefined
+    });
   });
 
   test('leaves out what a spread may have replaced', () => {
