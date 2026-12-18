@@ -1,5 +1,21 @@
 # Changelog
 
+## Release (2026-12-18)
+
+* ember-storybook 0.5.2 (patch)
+
+#### :bug: Bug Fix
+* `ember-storybook`
+  * [#131](https://github.com/ember-integrations/ember-storybook/pull/131) Fix inferred option values in control panel ([@tcjr](https://github.com/tcjr))
+  * [#135](https://github.com/ember-integrations/ember-storybook/pull/135) Pick the route-story backend on Ember 7.5 ([@aklkv](https://github.com/aklkv))
+  * [#88](https://github.com/ember-integrations/ember-storybook/pull/88) Look up a story's signature in its own component file ([@aklkv](https://github.com/aklkv))
+* Other
+  * [#117](https://github.com/ember-integrations/ember-storybook/pull/117) Read the params of a block typed by reference ([@aklkv](https://github.com/aklkv))
+
+#### Committers: 2
+- Alexey Kulakov ([@aklkv](https://github.com/aklkv))
+- Tom Carter ([@tcjr](https://github.com/tcjr))
+
 ## Release (2026-11-07)
 
 * ember-storybook 0.5.1 (patch)
