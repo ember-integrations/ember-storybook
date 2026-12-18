@@ -206,8 +206,9 @@ Two cases need the args spelled out with `preview.type<{ args }>()`:
   declare (e.g. the text a story puts in a block).
 - **Generic components** (e.g. `Select<T>`), whose args can't be inferred.
 
-The type you pass becomes the story's args type: it replaces the inferred args rather
-than adding to them. Include the component's own args alongside the extra ones:
+`preview.type` adds these args to the component's, and `meta.story()` checks both. `render`
+only infers the component's args, though, and a typed `render` takes its own instead, so type
+its args with both:
 
 ```gts [tag.stories.gts]
 import preview from '#storybook/preview';
@@ -217,7 +218,7 @@ type StoryArgs = TagSignature['Args'] & { label: string };
 
 const meta = preview.type<{ args: StoryArgs }>().meta({
   component: Tag,
-  render: (args) => <template><Tag @type={{args.type}}>{{args.label}}</Tag></template>
+  render: (args: StoryArgs) => <template><Tag @type={{args.type}}>{{args.label}}</Tag></template>
 });
 ```
 

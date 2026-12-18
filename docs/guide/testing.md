@@ -103,23 +103,6 @@ than Vitest's default 60 s browser connect timeout, so raise it too:
 }
 ```
 
-### Decorators in `.ts` Files
-
-`@embroider/vite` compiles TypeScript with Babel and turns Vite's own TypeScript transform
-(oxc) off, but only when nothing has configured it yet. Vitest configures it first, so under
-Vitest decorators in plain `.ts` files (e.g. `@tracked` in a service) are compiled by oxc and
-stop working. Turn oxc off in the Storybook project (on Vite 7 and earlier, set `esbuild: false`
-instead):
-
-```ts [vite.config.js]
-{
-  extends: true,
-  plugins: [storybookTest({ /* ... */ })],
-  oxc: false,
-  // ...
-}
-```
-
 ## Interaction Tests
 
 The `play` function is where a story describes behavior: query the canvas, fire events,
