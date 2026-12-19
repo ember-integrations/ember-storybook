@@ -5,7 +5,7 @@ import { versions } from 'storybook/internal/common';
 
 import { emberIndexer } from './node/indexer';
 import { buildComponentsManifest } from './node/manifest';
-import { emberStoryDocsProvider } from './node/story-docs';
+import { emberStoryDocsProvider, manifestEntriesOf } from './node/story-docs';
 import { emberStorybookPlugin } from './node/vite-plugin';
 
 import type { StorybookConfig } from './types';
@@ -156,7 +156,7 @@ export const experimental_storyDocsProvider = (next: StoryDocsProvider, options:
       undefined | { getIndex(): Promise<StoryIndex> };
     const index = await generator?.getIndex();
 
-    return Object.values(index?.entries ?? {}).filter((entry) => entry.importPath === storyPath);
+    return manifestEntriesOf(Object.values(index?.entries ?? {}), storyPath);
   });
 
 // Storybook calls this with the index entries tagged `manifest` when the

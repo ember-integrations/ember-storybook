@@ -33,6 +33,16 @@ async function signaturesOf(
 }
 
 /**
+ * A story file's entries agents see: as in Storybook's manifest, those tagged
+ * `manifest`, which a story's `!manifest` takes away.
+ */
+export function manifestEntriesOf(entries: IndexEntry[], storyPath: string): IndexEntry[] {
+  return entries.filter(
+    (entry) => entry.importPath === storyPath && (entry.tags?.includes('manifest') ?? false)
+  );
+}
+
+/**
  * The docgen server's story docs (`experimental_storyDocsProvider`): each
  * story's snippet and the component's import. Snippets of stories without a
  * template of their own need the signature, to tell blocks from arguments; it
