@@ -254,7 +254,7 @@ function buildChildRenderState(component: ComponentLike, owner: object): OutletS
 
 /**
  * Builds the `OutletState` for a route story — the outlet-root backend, used on
- * Ember builds that still have `view:-outlet` (see {@link outletRootSupported}).
+ * Ember builds that still have a classic outlet root (see {@link outletRootSupported}).
  *
  * `{{outlet}}` compiles to the `-outlet` keyword, which reads its child from
  * Glimmer's *dynamic scope*, which `renderComponent` never populates — so route
@@ -311,15 +311,22 @@ interface OutletContainer {
 /**
  * Whether this Ember build still hosts `{{outlet}}` in the classic outlet root.
  *
- * Until ember-source 7.5.0 the router always registered `view:-outlet`; RFC
- * 1099 route rendering (implemented across emberjs/ember.js#21460 and its
- * series) deleted the view, the `template:-outlet` and the classic `-outlet`
- * keyword outright. The container entry is the switch between the backends
- * that have a classic outlet root and those that have not — version strings
- * are unreliable across pre-releases, the container probe is not.
+ * Until ember-source 7.5.0 the router always registered `view:-outlet` and
+ * `template:-outlet`; RFC 1099 route rendering (implemented across
+ * emberjs/ember.js#21460 and its series) deleted the template and the classic
+ * `-outlet` keyword. 7.5.0 registers `view:-outlet` again, as a stub whose
+ * `create()` throws, so the probe needs both entries. The container is the
+ * switch between the backends that have a classic outlet root and those that
+ * have not — version strings are unreliable across pre-releases, the container
+ * probe is not.
  */
 export function outletRootSupported(owner: object): boolean {
-  return (owner as unknown as OutletContainer).factoryFor('view:-outlet') !== undefined;
+  const container = owner as unknown as OutletContainer;
+
+  return (
+    container.factoryFor('view:-outlet') !== undefined &&
+    container.factoryFor('template:-outlet') !== undefined
+  );
 }
 
 /**
@@ -410,8 +417,8 @@ export function primeRouterRenderer(application: object): void {
 }
 
 /**
- * The outlet-root backend for classic builds (`view:-outlet` still registered,
- * see {@link outletRootSupported}).
+ * The outlet-root backend for classic builds (`view:-outlet` and
+ * `template:-outlet` still registered, see {@link outletRootSupported}).
  *
  * `{{outlet}}` compiles to Ember's built-in `-outlet` keyword helper, which reads
  * its child from Glimmer's *dynamic scope*. `renderComponent` starts that scope
@@ -426,13 +433,13 @@ function createOutletView(
 ): OutletView {
   const factory = container.factoryFor('view:-outlet');
 
-  if (!factory) {
+  if (!factory || !outletRootSupported(container)) {
     // Unreachable via `renderToCanvas` (it probes first); guards direct callers.
     throw new Error(
-      'ember-storybook: this story renders a route template, but `view:-outlet` ' +
-        'is not registered on this Ember build, so the classic outlet root cannot ' +
-        'be used. Ember >= 7.5.0 renders {{outlet}} through the `@outlet` ' +
-        'argument instead; ember-storybook selects that backend automatically.'
+      'ember-storybook: this story renders a route template, but this Ember ' +
+        'build has no classic outlet root (`view:-outlet` and `template:-outlet`). ' +
+        'Ember >= 7.5.0 renders {{outlet}} through the `@outlet` argument ' +
+        'instead; ember-storybook selects that backend automatically.'
     );
   }
 
