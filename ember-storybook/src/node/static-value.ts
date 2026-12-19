@@ -34,9 +34,10 @@ function evaluate(node: Node): unknown {
       return node.value;
     }
 
-    // "Show code" skips null and undefined args alike.
     case 'NullLiteral': {
-      return undefined;
+      // "Show code" leaves out null, where it binds an undefined arg.
+      // eslint-disable-next-line unicorn/no-null -- the story's own value
+      return null;
     }
 
     case 'TemplateLiteral': {
@@ -84,24 +85,35 @@ function evaluate(node: Node): unknown {
   }
 }
 
-/** The properties of an object literal whose values are static; the rest are left out. */
-export function staticProperties(node: unknown): Record<string, unknown> {
-  if (!isNode(node) || node.type !== 'ObjectExpression') return {};
-
-  const result: Record<string, unknown> = {};
-
+// An object literal's properties in order: a value that isn't static takes
+// its key out, and a spread or computed key that isn't static, every key.
+function assignStatic(result: Map<string, unknown>, node: Node): Map<string, unknown> {
   for (const property of node.properties as Node[]) {
-    if (property.type !== 'ObjectProperty') continue;
+    if (property.type === 'SpreadElement') {
+      const argument = property.argument as Node;
+
+      if (argument.type === 'ObjectExpression') assignStatic(result, argument);
+      else result.clear();
+      continue;
+    }
 
     const key = propertyKey(property);
-    const value = evaluate(property.value as Node);
+    const value =
+      property.type === 'ObjectProperty' ? evaluate(property.value as Node) : NOT_STATIC;
 
-    if (key !== undefined && value !== NOT_STATIC) {
-      result[key] = value;
-    }
+    if (key === undefined) result.clear();
+    else if (value === NOT_STATIC) result.delete(key);
+    else result.set(key, value);
   }
 
   return result;
+}
+
+/** The properties of an object literal whose values are static; the rest are left out. */
+export function staticProperties(node: unknown): Record<string, unknown> {
+  return isNode(node) && node.type === 'ObjectExpression'
+    ? Object.fromEntries(assignStatic(new Map(), node))
+    : {};
 }
 
 function staticPropertyNode(node: unknown, name: string): Node | undefined {

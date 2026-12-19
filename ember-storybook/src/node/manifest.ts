@@ -127,7 +127,7 @@ function importStatement(
     .split(path.sep)
     .join('/')
     .replace(/^src\//, '')
-    .replace(/\.[gj]ts$|\.[jt]s$/, '');
+    .replace(/\.g?[jt]s$/, '');
 
   const binding =
     importedName === undefined || importedName === Default
@@ -184,8 +184,13 @@ export function describeComponent(
   return {
     name,
     description: parsed?.docs.description,
+    // Under the name the story file's templates use.
     import: componentFile
-      ? importStatement(componentFile, name, parsed?.component.importedName)
+      ? importStatement(
+          componentFile,
+          parsed?.meta.component ?? name,
+          parsed?.component.importedName
+        )
       : undefined,
     apiDescription: signature ? apiDescription(signature) : undefined,
     signature
@@ -221,7 +226,12 @@ export function storyExamples(
         const argTypes = Object.fromEntries(Object.keys(args).map((name) => [name, { name }]));
         const snippet = story?.inlineTemplate
           ? resolveTemplateArgs(story.inlineTemplate, args)
-          : componentSource(component.name, component.signature, args, argTypes);
+          : componentSource(
+              parsed?.meta.component ?? component.name,
+              component.signature,
+              args,
+              argTypes
+            );
 
         return { id: entry.id, name: entry.name, description: docs?.description, snippet };
       })

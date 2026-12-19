@@ -37,9 +37,36 @@ export const Plain: StoryObj = {};
     const idOf = (name: string) => result.stories.find((story) => story.name === name)?.id ?? '';
 
     expect(result.docs.stories[idOf('Loud')]).toEqual({
-      args: { loud: true, tags: ['a', 'b'], size: -1, extra: undefined },
+      // eslint-disable-next-line unicorn/no-null -- the story's own value
+      args: { loud: true, tags: ['a', 'b'], size: -1, extra: null },
       description: 'Shouts.'
     });
     expect(result.docs.stories[idOf('Plain')]).toEqual({ args: {}, description: undefined });
+  });
+
+  test('leaves out what a spread may have replaced', () => {
+    using fix = tempFixture({
+      'test.stories.gts': `
+import { fn } from 'storybook/test';
+import { Greeting } from './greeting.gts';
+
+const overrides = { name: 'Grace' };
+
+export default { title: 'Greeting', component: Greeting } satisfies Meta;
+
+export const Unknown: StoryObj = { args: { name: 'Ada', ...overrides, loud: true } };
+
+export const Literal: StoryObj = {
+  args: { name: 'Ada', count: 1, ...{ name: 'Grace', count: fn() } }
+};
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
+    const argsOf = (name: string) =>
+      result.docs.stories[result.stories.find((story) => story.name === name)?.id ?? ''].args;
+
+    expect(argsOf('Unknown')).toEqual({ loud: true });
+    expect(argsOf('Literal')).toEqual({ name: 'Grace' });
   });
 });

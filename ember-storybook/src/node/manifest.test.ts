@@ -114,6 +114,9 @@ function storyFile(fields: Partial<StoryFile>): StoryFile {
 const imported = (component: StoryFile['component']) =>
   describeComponent(storyFile({ component }), {}, 'Fallback').import;
 
+const entry = (id: string, fields: Partial<IndexEntry> = {}) =>
+  ({ id, name: id, type: 'story', subtype: 'story', ...fields }) as IndexEntry;
+
 describe('describeComponent', () => {
   test('names a default export after its declaration and imports it from its package', () => {
     const parsed = storyFile({
@@ -141,6 +144,29 @@ describe('describeComponent', () => {
     expect(
       imported({ file: './src/button.gts', signatureName: 'Button', importedName: Default })
     ).toBe("import Button from 'ember-storybook/button';");
+    expect(
+      imported({ file: './src/button.gjs', signatureName: 'Button', importedName: Default })
+    ).toBe("import Button from 'ember-storybook/button';");
+  });
+
+  test('binds the component to the name the story file gives it', () => {
+    const parsed = storyFile({
+      meta: { component: 'CardComponent' },
+      component: {
+        file: './src/card.gts',
+        signatureName: 'CardExport',
+        importedName: 'CardExport'
+      },
+      docs: { args: { title: 'Hi' }, stories: {} }
+    });
+    const component = describeComponent(parsed, {}, 'Fallback');
+
+    expect(component.import).toBe(
+      "import { CardExport as CardComponent } from 'ember-storybook/card';"
+    );
+    expect(storyExamples(parsed, component, [entry('card--plain')])[0]?.snippet).toBe(
+      '<CardComponent @title="Hi" />'
+    );
   });
 
   test('falls back to the title for a component the story file does not import', () => {
@@ -153,9 +179,6 @@ describe('describeComponent', () => {
     });
   });
 });
-
-const entry = (id: string, fields: Partial<IndexEntry> = {}) =>
-  ({ id, name: id, type: 'story', subtype: 'story', ...fields }) as IndexEntry;
 
 describe('storyExamples', () => {
   test('uses a story’s own template, else invokes the component with its args', () => {
