@@ -87,7 +87,7 @@
     "typedoc-plugin-ember": "workspace:*"
   },
   "peerDependencies": {
-    "storybook": "^11.0.0",
+    "storybook": "^11.0.5",
     "vite": "^6.3.0 || ^7.0.0 || ^8.0.0"
   },
   "devDependencies": {

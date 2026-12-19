@@ -28,7 +28,7 @@ export default defineConfig({
             // The location of your Storybook config, main.js|ts
             configDir: path.join(dirname, '.storybook'),
             // This should match your package.json script to run Storybook
-            storybookScript: 'pnpm storybook'
+            storybookScript: 'pnpm sb'
           })
         ],
         test: {
