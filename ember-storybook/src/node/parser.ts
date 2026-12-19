@@ -78,6 +78,12 @@ export interface StoryFile {
      * component name (e.g. `"Button"`) is known from the component file.
      */
     name?: string;
+
+    /**
+     * What the story file imports: `Default` for a default import, else the
+     * export's name. Set with `file`.
+     */
+    importedName?: string;
   };
 
   stories: (StaticStory & { inlineTemplate?: string })[];
@@ -566,7 +572,8 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
     component: {
       file: compPath,
       signatureName: signatureName ?? localComponentName,
-      name: signatureName === Default ? (compMeta?.[Default] ?? localComponentName) : undefined
+      name: signatureName === Default ? (compMeta?.[Default] ?? localComponentName) : undefined,
+      importedName: importInfo.importedName
     },
     stories,
     docs

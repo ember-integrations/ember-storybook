@@ -8,6 +8,7 @@ import {
   describeComponent,
   storyExamples
 } from './manifest';
+import { Default } from './shared';
 
 import type { StoryFile } from './parser';
 import type { ComponentSignature } from 'ember-docgen';
@@ -110,6 +111,9 @@ function storyFile(fields: Partial<StoryFile>): StoryFile {
   };
 }
 
+const imported = (component: StoryFile['component']) =>
+  describeComponent(storyFile({ component }), {}, 'Fallback').import;
+
 describe('describeComponent', () => {
   test('names a default export after its declaration and imports it from its package', () => {
     const parsed = storyFile({
@@ -126,12 +130,17 @@ describe('describeComponent', () => {
     });
   });
 
-  test('imports a named export by name', () => {
-    const parsed = storyFile({ component: { file: './src/list.gts', signatureName: 'List' } });
-
-    expect(describeComponent(parsed, {}, 'Fallback').import).toBe(
+  test('imports the component as the story file does', () => {
+    expect(imported({ file: './src/list.gts', signatureName: 'List', importedName: 'List' })).toBe(
       "import { List } from 'ember-storybook/list';"
     );
+    expect(
+      imported({ file: './src/card.gts', signatureName: 'Card', importedName: 'CardExport' })
+    ).toBe("import { CardExport as Card } from 'ember-storybook/card';");
+    // A default import whose component file couldn't be read.
+    expect(
+      imported({ file: './src/button.gts', signatureName: 'Button', importedName: Default })
+    ).toBe("import Button from 'ember-storybook/button';");
   });
 
   test('falls back to the title for a component the story file does not import', () => {

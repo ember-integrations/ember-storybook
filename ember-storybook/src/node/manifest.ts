@@ -110,12 +110,13 @@ function findPackage(from: string): PackageInfo | undefined {
 
 /**
  * `import Button from 'my-addon/components/button';`, or `import { Button }`
- * for a named export, assuming a v2 addon's `src/` maps to its exports.
+ * where the story file imports a named export, assuming a v2 addon's `src/`
+ * maps to its exports.
  */
-export function importStatement(
+function importStatement(
   componentFile: string,
   name: string,
-  isDefault: boolean
+  importedName: string | undefined
 ): string | undefined {
   const pkg = findPackage(componentFile);
 
@@ -128,7 +129,14 @@ export function importStatement(
     .replace(/^src\//, '')
     .replace(/\.[gj]ts$|\.[jt]s$/, '');
 
-  return `import ${isDefault ? name : `{ ${name} }`} from '${pkg.name}/${specifier}';`;
+  const binding =
+    importedName === undefined || importedName === Default
+      ? name
+      : importedName === name
+        ? `{ ${name} }`
+        : `{ ${importedName} as ${name} }`;
+
+  return `import ${binding} from '${pkg.name}/${specifier}';`;
 }
 
 function componentId(storyId: string): string {
@@ -177,7 +185,7 @@ export function describeComponent(
     name,
     description: parsed?.docs.description,
     import: componentFile
-      ? importStatement(componentFile, name, !signatureName || signatureName === Default)
+      ? importStatement(componentFile, name, parsed?.component.importedName)
       : undefined,
     apiDescription: signature ? apiDescription(signature) : undefined,
     signature

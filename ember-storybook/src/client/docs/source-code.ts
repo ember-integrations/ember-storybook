@@ -5,10 +5,21 @@ import { unwrapBlockParamsShallow } from './block-params';
 import type { BlockInfo, ComponentSignature } from 'ember-docgen';
 import type { Args, ArgTypes } from 'storybook/internal/types';
 
+// A Handlebars string literal, which a template renders as the text it holds.
+function stringLiteral(value: string): string {
+  return `{{"${value.replaceAll('"', String.raw`\"`)}"}}`;
+}
+
+// An attribute or argument value: quoted, unless a quote, an entity or a
+// mustache in it would change what it says.
+function attributeValue(value: string): string {
+  return /["&]|\{\{/.test(value) ? stringLiteral(value) : `"${value}"`;
+}
+
 export function toArgument(key: string, value: unknown, argTypes: ArgTypes): string | undefined {
   if (value !== undefined && value !== null) {
     if (typeof value === 'string') {
-      return `@${key}=${JSON.stringify(value)}`;
+      return `@${key}=${attributeValue(value)}`;
     }
 
     if (typeof value === 'number' || typeof value === 'boolean') {
@@ -88,11 +99,11 @@ export function resolveTemplateArgs(template: string, args: Args): string {
       const value = (args as Record<string, unknown>)[key];
 
       if (typeof value === 'string') {
-        if (assign) return `=${JSON.stringify(value)}`;
+        if (assign) return `=${attributeValue(value)}`;
 
-        // As text, a string literal keeps markup, entities and quotes as the
-        // story renders them.
-        return /[<&"]|\{\{/.test(value) ? `{{"${value.replaceAll('"', String.raw`\"`)}"}}` : value;
+        // As text, a string literal keeps markup, entities and quotes, which
+        // can also end an attribute the text sits in, as the story renders them.
+        return /[<&"']|\{\{/.test(value) ? stringLiteral(value) : value;
       }
 
       if (typeof value === 'number' || typeof value === 'boolean') {

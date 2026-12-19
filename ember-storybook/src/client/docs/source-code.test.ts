@@ -1,6 +1,8 @@
+// @ts-expect-error ember-source doesn't type its template compiler.
+import { precompile } from 'ember-source/ember-template-compiler/index.js';
 import { describe, expect, test } from 'vitest';
 
-import { generateBlockSourceCode, resolveTemplateArgs } from './source-code';
+import { componentSource, generateBlockSourceCode, resolveTemplateArgs } from './source-code';
 
 import type { ComponentSignature } from 'ember-docgen';
 
@@ -54,5 +56,33 @@ describe('generateBlockSourceCode', () => {
     expect(generateBlockSourceCode(signature, {}, '')).toBe(
       '  <:default as |name type|>{{yield name, type}}</:default>'
     );
+  });
+});
+
+describe('generated source', () => {
+  test('quotes an argument with a quote in it as a string literal', () => {
+    expect(componentSource('Foo', undefined, { label: 'Say "hi"' }, {})).toBe(
+      String.raw`<Foo @label={{"Say \"hi\""}} />`
+    );
+  });
+
+  test.each([
+    ['a double quote', 'Say "hi"'],
+    ['an apostrophe', "it's"],
+    ['markup and an entity', '<b>this &amp; that</b>'],
+    ['a mustache', '{{secret}}'],
+    ['a newline', 'one\ntwo']
+  ])('parses with %s in a value', (_name, value) => {
+    const templates = [
+      componentSource('Foo', undefined, { label: value }, {}),
+      resolveTemplateArgs(
+        `<Foo title="{{args.v}}" data-x='{{args.v}}' @label={{args.v}}>{{args.v}}</Foo>`,
+        { v: value }
+      )
+    ];
+
+    for (const template of templates) {
+      expect(() => precompile(template) as unknown, template).not.toThrow();
+    }
   });
 });
