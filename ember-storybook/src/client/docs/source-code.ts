@@ -6,38 +6,32 @@ import type { BlockInfo, ComponentSignature } from 'ember-docgen';
 import type { Args, ArgTypes } from 'storybook/internal/types';
 
 // A Handlebars string literal, which a template renders as the text it holds.
-function stringLiteral(value: string): string {
-  return `{{"${value.replaceAll('"', String.raw`\"`)}"}}`;
+// Handlebars has no escape for a backslash, so a literal can't end in one.
+function stringLiteral(value: string): string | undefined {
+  return value.endsWith('\\') ? undefined : `{{"${value.replaceAll('"', String.raw`\"`)}"}}`;
 }
 
 // An attribute or argument value: quoted, unless a quote, an entity or a
 // mustache in it would change what it says.
-function attributeValue(value: string): string {
+function attributeValue(value: string): string | undefined {
   return /["&]|\{\{/.test(value) ? stringLiteral(value) : `"${value}"`;
 }
 
-export function toArgument(key: string, value: unknown, argTypes: ArgTypes): string | undefined {
-  if (value !== undefined && value !== null) {
-    if (typeof value === 'string') {
-      return `@${key}=${attributeValue(value)}`;
-    }
-
-    if (typeof value === 'number' || typeof value === 'boolean') {
-      return `@${key}={{${String(value)}}}`;
-    }
-
-    if (Object.hasOwn(argTypes, key)) {
-      return `@${key}={{@${key}}}`;
-    }
-
-    return undefined;
-  }
-
-  if (value === undefined && Object.hasOwn(argTypes, key)) {
-    return `@${key}={{@${key}}}`;
-  }
+// A value as a template writes it after `=`, if it can.
+function writtenValue(value: unknown): string | undefined {
+  if (typeof value === 'string') return attributeValue(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return `{{${String(value)}}}`;
 
   return undefined;
+}
+
+export function toArgument(key: string, value: unknown, argTypes: ArgTypes): string | undefined {
+  const written = writtenValue(value);
+
+  if (written !== undefined) return `@${key}=${written}`;
+
+  // "Show code" leaves null out; anything else known stays a binding.
+  return value !== null && Object.hasOwn(argTypes, key) ? `@${key}={{@${key}}}` : undefined;
 }
 
 function generateBlockContent(blockInfo: BlockInfo): string {
@@ -88,36 +82,122 @@ export function generateBlockSourceCode(
   return blocks.join('\n');
 }
 
+// Where the mustache starting at `start` ends, past any `}}` in its strings.
+function mustacheEnd(template: string, start: number): number {
+  const comment = template.startsWith('{{!--', start)
+    ? '--}}'
+    : template.startsWith('{{!', start)
+      ? '}}'
+      : undefined;
+
+  if (comment) {
+    const end = template.indexOf(comment, start);
+
+    return end === -1 ? template.length : end + comment.length;
+  }
+
+  for (let index = start + 2; index < template.length; index++) {
+    const char = template[index];
+
+    if (char === '"' || char === "'") {
+      // Only a backslash before the string's own quote escapes it.
+      index += 1;
+
+      while (index < template.length && template[index] !== char) {
+        index += template[index] === '\\' && template[index + 1] === char ? 2 : 1;
+      }
+    } else if (template.startsWith('}}', index)) {
+      return index + (template[index + 2] === '}' ? 3 : 2);
+    }
+  }
+
+  return template.length;
+}
+
+// A value as text, or in a quoted attribute value.
+function textValue(key: string, value: unknown): string {
+  if (typeof value === 'string') {
+    // A string literal keeps markup, entities and quotes, which can also end
+    // an attribute the text sits in, as the story renders them.
+    return /[<&"']|\{\{/.test(value) ? (stringLiteral(value) ?? `{{@${key}}}`) : value;
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+
+  return `{{@${key}}}`;
+}
+
+// Text, inside a tag, or inside a tag's quoted attribute value.
+type Context = 'text' | 'tag' | '"' | "'";
+
+// The context after the character at `index`.
+function contextAfter(context: Context, template: string, index: number): Context {
+  if (context === 'text') {
+    return /^<\/?[\w:@]/.test(template.slice(index, index + 3)) ? 'tag' : 'text';
+  }
+
+  const char = template[index];
+
+  if (context === 'tag') {
+    if (char === '"' || char === "'") return char;
+
+    return char === '>' ? 'text' : 'tag';
+  }
+
+  return char === context ? 'tag' : context;
+}
+
 /**
  * Fill a story template's `{{args.name}}` with the story's values: as an
  * attribute or argument value (`@name="Ada"`) or as text (`Hello, Ada`).
  */
 export function resolveTemplateArgs(template: string, args: Args): string {
-  return template.replaceAll(
-    /(=\s*)?\{\{args\.(\w+)\}\}/g,
-    (_match, equals: string | undefined, key: string, offset: number) => {
-      // An `=` starts an attribute or argument value only inside a tag.
-      const assign =
-        equals !== undefined &&
-        template.lastIndexOf('<', offset) > template.lastIndexOf('>', offset);
-      const text = assign ? '' : (equals ?? '');
-      const value = (args as Record<string, unknown>)[key];
+  const arg = /\{\{args\.(\w+)\}\}/y;
+  let context: Context = 'text';
+  let output = '';
+  let index = 0;
 
-      if (typeof value === 'string') {
-        if (assign) return `=${attributeValue(value)}`;
+  while (index < template.length) {
+    if (template.startsWith('{{', index)) {
+      arg.lastIndex = index;
 
-        // As text, a string literal keeps markup, entities and quotes, which
-        // can also end an attribute the text sits in, as the story renders them.
-        return text + (/[<&"']|\{\{/.test(value) ? stringLiteral(value) : value);
+      const match = arg.exec(template);
+
+      if (match) {
+        const [whole, key = ''] = match;
+        const value = (args as Record<string, unknown>)[key];
+
+        // An `=` before it in a tag starts an attribute or argument value.
+        output =
+          context === 'tag' && /=\s*$/.test(output)
+            ? output.trimEnd() + (writtenValue(value) ?? `{{@${key}}}`)
+            : output + textValue(key, value);
+        index += whole.length;
+      } else {
+        const end = mustacheEnd(template, index);
+
+        output += template.slice(index, end);
+        index = end;
       }
 
-      if (typeof value === 'number' || typeof value === 'boolean') {
-        return assign ? `={{${String(value)}}}` : text + String(value);
-      }
-
-      return `${assign ? '=' : text}{{@${key}}}`;
+      continue;
     }
-  );
+
+    if (context === 'text' && template.startsWith('<!--', index)) {
+      const end = template.indexOf('-->', index);
+      const next = end === -1 ? template.length : end + 3;
+
+      output += template.slice(index, next);
+      index = next;
+      continue;
+    }
+
+    context = contextAfter(context, template, index);
+    output += template[index] ?? '';
+    index += 1;
+  }
+
+  return output;
 }
 
 /** An invocation of the component with the given args, for a story without its own template. */
