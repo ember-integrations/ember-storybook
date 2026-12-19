@@ -79,20 +79,18 @@ Run them like any Vitest suite.
 
 ### Large Story Suites
 
-Vite pre-bundles a dependency the first time it sees it. In a large suite it can find one
-partway through the run, reload the page, and the run fails. Scan the preview and every story
-up front, and pre-bundle modules that are only ever imported lazily (such as `axe-core`, which
-`@storybook/addon-a11y` loads on demand). On a cold cache that pre-bundling can take longer
-than Vitest's default 60 s browser connect timeout, so raise it too:
+Vite pre-bundles a dependency the first time it sees it. If it finds one partway through a run,
+it reloads the page and the run fails. Storybook 10.3 and later give Vite the preview and every
+story as entries, so it finds them all before the run starts. On an earlier 10.x, list them
+yourself with `optimizeDeps.entries`.
+
+On a cold cache, that pre-bundling can take longer than Vitest's default 60 s browser connect
+timeout, so raise it:
 
 ```ts [vite.config.js]
 {
   extends: true,
   plugins: [storybookTest({ /* ... */ })],
-  optimizeDeps: {
-    entries: ['.storybook/preview.ts', 'app/**/*.stories.{gjs,gts}'],
-    include: ['@storybook/addon-a11y > axe-core'],
-  },
   test: {
     name: 'storybook',
     browser: {
