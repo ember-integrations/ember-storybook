@@ -64,5 +64,5 @@ catalogs:
     react-dom: ^19.2.7
   types:
     "@types/react": ^19.2.17
-    "@types/react-dom": ^19.2.3
+    "@types/react-dom": ~19.2.3
     "@types/node": ^26.0.0

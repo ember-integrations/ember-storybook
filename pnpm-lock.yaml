@@ -156,8 +156,8 @@ catalogs:
       specifier: ^19.2.17
       version: 19.2.17
     '@types/react-dom':
-      specifier: ^19.2.3
-      version: 19.3.0
+      specifier: ~19.2.3
+      version: 19.2.7
 
 overrides:
   oxc-parser: ^0.153.0
@@ -495,7 +495,7 @@ importers:
         version: 19.2.17
       '@types/react-dom':
         specifier: catalog:types
-        version: 19.3.0(@types/react@19.2.17)
+        version: 19.2.7(@types/react@19.2.17)
       ember-docgen:
         specifier: workspace:*
         version: link:../packages/ember-docgen
@@ -2850,10 +2850,10 @@ packages:
   '@types/node@26.1.0':
     resolution: {integrity: sha512-O0A1G3xPGy4w7AgQdAQYUlQ+BKk2Oovw8eRpofyp5KdBZULnbe+WqaOVNrm705SHphCiG4XHsACrSmPu1f+Kgw==}
 
-  '@types/react-dom@19.3.0':
-    resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
+  '@types/react-dom@19.2.7':
+    resolution: {integrity: sha512-I8bPpDLcHBv1qiIiXDCy71Rt8eQDKJP0sMSWJphDdAcdqiJ1sGpZamavoEIRZmYzjia9LuEb2HlYdDpmoENpvQ==}
     peerDependencies:
-      '@types/react': ^19.3.0
+      '@types/react': ^19.2.0
 
   '@types/react@19.2.17':
     resolution: {integrity: sha512-MXfmqaVPEVgkBT/aY0aGCkRWWtByiYQXo3xdQ8r5RzuFrPiRn8Gar2tQdXSUQ2GKV3bkXckek89V8wQBY2Q/Aw==}
@@ -8784,7 +8784,7 @@ snapshots:
     dependencies:
       undici-types: 8.3.0
 
-  '@types/react-dom@19.3.0(@types/react@19.2.17)':
+  '@types/react-dom@19.2.7(@types/react@19.2.17)':
     dependencies:
       '@types/react': 19.2.17
 
