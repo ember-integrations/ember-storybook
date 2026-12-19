@@ -31,9 +31,10 @@ export const Primary = meta.story({
 
 // Regression: merged argTypes must be keyed user-first (meta order), never
 // alphabetically pre-sorted by the framework enhancer.
+// Storybook 11 keeps argTypes out of the test context; the composed story has them.
 // eslint-disable-next-line unicorn/no-top-level-side-effects -- CSF Next attaches tests to stories
-Primary.test('merges argTypes user-first', async ({ argTypes }) => {
-  await expect(Object.keys(argTypes)).toEqual([
+Primary.test('merges argTypes user-first', async () => {
+  await expect(Object.keys(Primary.composed.argTypes)).toEqual([
     'label',
     'size',
     'primary',
@@ -45,8 +46,8 @@ Primary.test('merges argTypes user-first', async ({ argTypes }) => {
 // Regression: enum args extracted from the signature must expose `options` at
 // the top level of the argType so Storybook's select control is populated.
 // eslint-disable-next-line unicorn/no-top-level-side-effects -- CSF Next attaches tests to stories
-Primary.test('extracts enum options at the top level of argType', async ({ argTypes }) => {
-  await expect(argTypes.size).toMatchObject({
+Primary.test('extracts enum options at the top level of argType', async () => {
+  await expect(Primary.composed.argTypes.size).toMatchObject({
     control: { type: 'select' },
     options: ['small', 'medium', 'large']
   });
@@ -75,15 +76,12 @@ export const Secondary = meta.story({
 });
 
 // eslint-disable-next-line unicorn/no-top-level-side-effects -- CSF Next attaches tests to stories
-Secondary.test(
-  'preserves signature enum options when overriding control type',
-  async ({ argTypes }) => {
-    await expect(argTypes.size).toMatchObject({
-      control: { type: 'inline-radio' },
-      options: ['small', 'medium', 'large']
-    });
-  }
-);
+Secondary.test('preserves signature enum options when overriding control type', async () => {
+  await expect(Secondary.composed.argTypes.size).toMatchObject({
+    control: { type: 'inline-radio' },
+    options: ['small', 'medium', 'large']
+  });
+});
 
 // `.extend()` reuses `Primary` and overrides a single arg.
 /* eslint-disable ember/avoid-leaking-state-in-ember-objects -- Storybook's `.extend()`, not Ember's `Klass.extend()` */

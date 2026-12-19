@@ -12,7 +12,7 @@ Develop, document, and test your UI components in isolation. A workshop for your
 ## Requirements
 
 - ember v6.8
-- storybook v10
+- storybook v11
 
 ## Installation
 

@@ -34,6 +34,6 @@ export const Plain = meta.story();
 // partial `type` (no `required`). The merged argTypes must keep
 // `type.required: true` so Storybook renders the required asterisk.
 // eslint-disable-next-line unicorn/no-top-level-side-effects -- CSF Next attaches tests to stories
-Plain.test('keeps required arg types from the component signature', async ({ argTypes }) => {
-  await expect(argTypes.name.type?.required).toBe(true);
+Plain.test('keeps required arg types from the component signature', async () => {
+  await expect(Plain.composed.argTypes.name?.type?.required).toBe(true);
 });

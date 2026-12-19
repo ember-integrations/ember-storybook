@@ -28,8 +28,7 @@ export default defineConfig({
             // The location of your Storybook config, main.js|ts
             configDir: path.join(dirname, '.storybook'),
             // This should match your package.json script to run Storybook
-            // The --no-open flag will skip the automatic opening of a browser
-            storybookScript: 'pnpm storybook --no-open'
+            storybookScript: 'pnpm sb'
           })
         ],
         test: {
