@@ -14,7 +14,8 @@ function cell(text: string): string {
 }
 
 function isBlockParam(param: BlockParam | Record<string, BlockParam>): param is BlockParam {
-  return Object.hasOwn(param, 'name') && Object.hasOwn(param, 'type');
+  // A yielded hash can have `name` and `type` keys too, holding block params.
+  return typeof param.name === 'string' && typeof param.type === 'string';
 }
 
 // A yielded component's type is Glint's expanded `Invokable<...>`; name the component instead.
@@ -107,22 +108,35 @@ function findPackage(from: string): PackageInfo | undefined {
   return undefined;
 }
 
-/** `import Button from 'my-addon/components/button';`, assuming a v2 addon's `src/` maps to its exports. */
-function importStatement(componentFile: string, name: string): string | undefined {
+/**
+ * `import Button from 'my-addon/components/button';`, or `import { Button }`
+ * for a named export, assuming a v2 addon's `src/` maps to its exports.
+ */
+export function importStatement(
+  componentFile: string,
+  name: string,
+  isDefault: boolean
+): string | undefined {
   const pkg = findPackage(componentFile);
 
   if (!pkg) return undefined;
 
   const specifier = path
     .relative(pkg.dir, componentFile)
+    .split(path.sep)
+    .join('/')
     .replace(/^src\//, '')
     .replace(/\.[gj]ts$|\.[jt]s$/, '');
 
-  return `import ${name} from '${pkg.name}/${specifier}';`;
+  return `import ${isDefault ? name : `{ ${name} }`} from '${pkg.name}/${specifier}';`;
 }
 
 function componentId(storyId: string): string {
   return storyId.split('--', 1)[0] ?? storyId;
+}
+
+function storyPart(storyId: string): string | undefined {
+  return storyId.split('--', 2)[1];
 }
 
 /** The absolute path of the component a story file documents, if it imports one. */
@@ -162,7 +176,9 @@ export function describeComponent(
   return {
     name,
     description: parsed?.docs.description,
-    import: componentFile ? importStatement(componentFile, name) : undefined,
+    import: componentFile
+      ? importStatement(componentFile, name, !signatureName || signatureName === Default)
+      : undefined,
     apiDescription: signature ? apiDescription(signature) : undefined,
     signature
   };
@@ -186,12 +202,18 @@ export function storyExamples(
       // `Story.test(...)` entries are tests of their parent story, not examples.
       .filter((entry) => entry.type === 'story' && entry.subtype !== 'test')
       .map((entry) => {
-        const story = parsed?.stories.find((candidate) => candidate.id === entry.id);
-        const docs = parsed?.docs.stories[entry.id];
+        const story =
+          parsed?.stories.find((candidate) => candidate.id === entry.id) ??
+          // Without a title the parser can't know the one Storybook infers, so
+          // the story's own part of the id has to match.
+          parsed?.stories.find((candidate) => storyPart(candidate.id) === storyPart(entry.id));
+        const docs = parsed?.docs.stories[story?.id ?? entry.id];
         const args = { ...parsed?.docs.args, ...docs?.args };
+        // Every arg counts as known, so a value a snippet can't print stays a binding.
+        const argTypes = Object.fromEntries(Object.keys(args).map((name) => [name, { name }]));
         const snippet = story?.inlineTemplate
           ? resolveTemplateArgs(story.inlineTemplate, args)
-          : componentSource(component.name, component.signature, args, {});
+          : componentSource(component.name, component.signature, args, argTypes);
 
         return { id: entry.id, name: entry.name, description: docs?.description, snippet };
       })
@@ -231,13 +253,16 @@ export async function buildComponentsManifest(entries: IndexEntry[]): Promise<Co
       first.title.split('/').at(-1) ?? id
     );
 
-    components[id] = {
-      id,
-      path: file,
-      ...component,
-      jsDocTags: {},
-      stories: storyExamples(parsed, { ...component, signature }, group)
-    };
+    const stories = storyExamples(parsed, { ...component, signature }, group);
+
+    // Story files can share a title: the first describes the component, and
+    // each adds its stories.
+    if (Object.hasOwn(components, id)) {
+      components[id].stories.push(...stories);
+      continue;
+    }
+
+    components[id] = { id, path: file, ...component, jsDocTags: {}, stories };
   }
 
   return { v: 0, components };

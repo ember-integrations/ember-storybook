@@ -88,7 +88,11 @@ export function resolveTemplateArgs(template: string, args: Args): string {
       const value = (args as Record<string, unknown>)[key];
 
       if (typeof value === 'string') {
-        return assign ? `=${JSON.stringify(value)}` : value;
+        if (assign) return `=${JSON.stringify(value)}`;
+
+        // As text, a string literal keeps markup, entities and quotes as the
+        // story renders them.
+        return /[<&"]|\{\{/.test(value) ? `{{"${value.replaceAll('"', String.raw`\"`)}"}}` : value;
       }
 
       if (typeof value === 'number' || typeof value === 'boolean') {
