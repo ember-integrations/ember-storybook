@@ -24,6 +24,23 @@ describe('resolveTemplateArgs', () => {
   });
 });
 
+describe('resolveTemplateArgs and =', () => {
+  test('reads = as the start of a value only inside a tag', () => {
+    expect(
+      resolveTemplateArgs('<p>name={{args.name}}, count= {{args.count}}</p>', {
+        name: 'Ada',
+        count: 3
+      })
+    ).toBe('<p>name=Ada, count= 3</p>');
+    expect(
+      resolveTemplateArgs('<Button @label= {{args.label}} @size=\n  {{args.size}} />', {
+        label: 'Save changes',
+        size: 2
+      })
+    ).toBe('<Button @label="Save changes" @size={{2}} />');
+  });
+});
+
 describe('resolveTemplateArgs as text', () => {
   test('keeps markup, entities and quotes as a string literal', () => {
     expect(

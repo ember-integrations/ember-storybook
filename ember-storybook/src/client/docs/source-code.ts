@@ -94,8 +94,13 @@ export function generateBlockSourceCode(
  */
 export function resolveTemplateArgs(template: string, args: Args): string {
   return template.replaceAll(
-    /(=)?\{\{args\.(\w+)\}\}/g,
-    (_match, assign: string | undefined, key: string) => {
+    /(=\s*)?\{\{args\.(\w+)\}\}/g,
+    (_match, equals: string | undefined, key: string, offset: number) => {
+      // An `=` starts an attribute or argument value only inside a tag.
+      const assign =
+        equals !== undefined &&
+        template.lastIndexOf('<', offset) > template.lastIndexOf('>', offset);
+      const text = assign ? '' : (equals ?? '');
       const value = (args as Record<string, unknown>)[key];
 
       if (typeof value === 'string') {
@@ -103,14 +108,14 @@ export function resolveTemplateArgs(template: string, args: Args): string {
 
         // As text, a string literal keeps markup, entities and quotes, which
         // can also end an attribute the text sits in, as the story renders them.
-        return /[<&"']|\{\{/.test(value) ? stringLiteral(value) : value;
+        return text + (/[<&"']|\{\{/.test(value) ? stringLiteral(value) : value);
       }
 
       if (typeof value === 'number' || typeof value === 'boolean') {
-        return assign ? `={{${String(value)}}}` : String(value);
+        return assign ? `={{${String(value)}}}` : text + String(value);
       }
 
-      return `${assign ?? ''}{{@${key}}}`;
+      return `${assign ? '=' : text}{{@${key}}}`;
     }
   );
 }
