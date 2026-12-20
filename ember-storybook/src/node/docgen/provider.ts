@@ -3,7 +3,7 @@ import path from 'node:path';
 import { getComponentIdFromEntry, getStoryImportPathFromEntry } from 'storybook/internal/common';
 
 import { buildArgTypes } from '../../client/docs/extractArgTypes';
-import { componentFileOf, describeComponent } from '../manifest';
+import { componentFileOf, describeComponent, subcomponentFilesOf } from '../manifest';
 import { parseStoryFile } from '../parser';
 import { normalizeFilePath } from '../shared';
 import { batched, createSignatureExtractor, signaturesFor } from './docgen';
@@ -25,7 +25,8 @@ export function emberStoryFileOf(entry: IndexEntry): string | undefined {
   return /\.stories\.g[jt]s$/.test(storyPath) ? storyPath : undefined;
 }
 
-async function docgenPayload(
+/** What the docs of the component an index entry belongs to read. */
+export async function docgenPayload(
   signaturesOf: ReturnType<typeof batched>,
   entry: IndexEntry,
   storyPath: string
@@ -33,9 +34,10 @@ async function docgenPayload(
   const id = getComponentIdFromEntry(entry);
   const parsed = parseStoryFile(path.resolve(storyPath));
   const componentFile = componentFileOf(parsed);
-  const emberSignatures = componentFile
-    ? signaturesFor(componentFile, await signaturesOf(componentFile))
-    : {};
+  const files = [...(componentFile ? [componentFile] : []), ...subcomponentFilesOf(parsed)];
+  // Asked for in the same turn, the files share a batch, and its signatures.
+  const [extracted] = await Promise.all(files.map((file) => signaturesOf(file)));
+  const emberSignatures = files.length > 0 ? signaturesFor(files, extracted) : {};
   const { signature, name, description, apiDescription } = describeComponent(
     parsed,
     componentFile ? emberSignatures[normalizeFilePath(componentFile)] : undefined,

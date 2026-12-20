@@ -254,6 +254,72 @@ export function mergeArgs(
   };
 }
 
+const TYPE_WRAPPERS = new Set([
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSNonNullExpression',
+  'TSSatisfiesExpression',
+  'TSTypeAssertion'
+]);
+
+/** The expression inside `(…)`, `as`, `satisfies` and `!`. */
+function unwrapTypes(node: Node): Node {
+  return TYPE_WRAPPERS.has(node.type) ? unwrapTypes(node.expression as Node) : node;
+}
+
+export interface ListedComponents {
+  /**
+   * The identifier each name refers to: `{ Foo, 'Bar baz': Qux }`. A member
+   * (`List.Item`) is listed with no identifier, as there is no import to follow.
+   */
+  components: Record<string, string | undefined>;
+  /** What couldn't be read, as a phrase for a warning. */
+  unreadable: string[];
+}
+
+/** The components an object literal such as a meta's `subcomponents` lists. */
+export function listedComponents(node: unknown): ListedComponents {
+  const result: ListedComponents = { components: {}, unreadable: [] };
+
+  if (!isNode(node)) return result;
+
+  const object = unwrapTypes(node);
+
+  // `subcomponents: undefined` and `null` list nothing.
+  if (
+    object.type === 'NullLiteral' ||
+    (object.type === 'Identifier' && object.name === 'undefined')
+  ) {
+    return result;
+  }
+
+  if (object.type !== 'ObjectExpression') {
+    result.unreadable.push('not an object literal');
+
+    return result;
+  }
+
+  for (const property of object.properties as Node[]) {
+    const key = property.type === 'ObjectProperty' ? propertyKey(property) : undefined;
+    const value =
+      property.type === 'ObjectProperty' ? unwrapTypes(property.value as Node) : undefined;
+
+    if (property.type === 'SpreadElement') {
+      result.unreadable.push('a spread');
+    } else if (key === undefined || !value) {
+      result.unreadable.push('a computed key or a method');
+    } else if (value.type === 'Identifier') {
+      result.components[key] = value.name as string;
+    } else if (value.type === 'MemberExpression' || value.type === 'OptionalMemberExpression') {
+      result.components[key] = undefined;
+    } else {
+      result.unreadable.push(`\`${key}\` (not a component name)`);
+    }
+  }
+
+  return result;
+}
+
 function staticPropertyNode(node: unknown, name: string): Node | undefined {
   if (!isNode(node) || node.type !== 'ObjectExpression') return undefined;
 

@@ -97,7 +97,39 @@ Component signatures are turned into auto documentation and render these parts (
 - `Blocks` - your named blocks (eg. `<:header>`, `<:default>`), their block params and links to subcomponents they yield
 - `CSS Custom Properties` - to list how you can customize the styling
 - `Part` - to add custom styles to subelements
-- `Subcomponents` - components yielded by block params (same structure as the main component)
+- `Subcomponents` - components yielded by block params, and those listed in the meta's `subcomponents` (same structure as the main component)
+
+### Subcomponents
+
+Components your blocks yield are found for you. List others in the meta's `subcomponents`, such
+as a sibling or a skeleton that no block yields. Each is named by its key. A component that is
+both yielded and listed shows once, and so does a listed name that matches a yielded one: the
+yielded component stays.
+
+```ts
+import { List } from './list.gts';
+import { NavLink } from './nav-link.gts';
+
+export default {
+  component: List,
+  subcomponents: { NavLink },
+} satisfies Meta;
+```
+
+The Args table stays the main component's: Storybook's tabs with a table per subcomponent are
+hidden everywhere. Only the autodocs page has a Subcomponents section, so an MDX page gets none.
+
+An entry shows its name only, without a signature, when it is imported from a package or an alias,
+imported by a relative path without its extension (`./nav-link`), defined in the story file, or a
+member (`List.Item`). Two parser limits: a default import of a bare `<template>` file gets its
+local name, not `__DEFAULT__`, so it isn't matched with the yielded one; and `export { N, M as Em }`
+reads only the first specifier, so a listed `Em` falls back to its local name.
+
+`subcomponents` is read from your meta's source: write an object literal of components (`as` and
+`satisfies` are fine). A variable, a spread or `import * as Parts` can't be read, and the build
+warns about it. The addon empties the object in place so Storybook's Controls don't fail on it, so
+write a literal in each story file: an object shared with other files, a `render` or `composeStories`
+tests would end up empty.
 
 ## The Source Panel
 

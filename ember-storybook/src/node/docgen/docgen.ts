@@ -97,7 +97,7 @@ export async function runTypeDoc(entryPoints: string[]): Promise<ComponentSignat
   }
 
   try {
-    // Component signatures, keyed by absolute entry-point paths.
+    // Component signatures, keyed relative to the tsconfig's directory.
     // One shared TS program resolves all files (and their transitive types).
     const extracted = await parseSignatures(existing, {
       tsconfigFile: path.join(base, 'tsconfig.json')
@@ -160,15 +160,16 @@ export function batched(
 }
 
 /**
- * What the docs read for a component: its file's signatures and those of the
- * files its blocks yield components from, keyed as the docs data keys files.
+ * What the docs read for a component: the signatures of its file, of the files
+ * of its meta's `subcomponents` (`componentFiles` lists both) and of the files
+ * its blocks yield components from, keyed as the docs data keys files.
  */
 export function signaturesFor(
-  componentFile: string,
+  componentFiles: string[],
   extracted: Map<string, ComponentSignatures>
 ): Record<string, ComponentSignatures> {
   const result: Record<string, ComponentSignatures> = {};
-  const queue = [componentFile];
+  const queue = [...componentFiles];
 
   for (let file = queue.shift(); file; file = queue.shift()) {
     const key = normalizeFilePath(file);

@@ -1,7 +1,7 @@
 import { unwrapBlockParams } from './block-params';
 
 import type { ComponentMap } from '../../node/parser';
-import type { ComponentFile, EmberMeta } from '../../node/types';
+import type { ComponentFile, EmberMeta, StoryFile } from '../../node/types';
 import type { BlockInfo, BlockParam, ComponentSignature } from 'ember-docgen';
 
 /**
@@ -10,6 +10,9 @@ import type { BlockInfo, BlockParam, ComponentSignature } from 'ember-docgen';
  * code does not pull ember-docgen's node-only dependencies into the bundle.
  */
 export const DEFAULT_EXPORT = '__DEFAULT__';
+
+/** The meta's `subcomponents`, by the name it gives each. */
+export type ListedSubcomponents = NonNullable<StoryFile['component']['subcomponents']>;
 
 export interface SubcomponentRef {
   name: string;
@@ -98,11 +101,17 @@ export function subcomponentName(param: BlockParam, data: EmberMeta): string {
     : (componentDisplayName(param.componentRef, data) ?? param.name);
 }
 
+/**
+ * The component's Subcomponents section: those its blocks yield, then the
+ * meta's `subcomponents` it doesn't yield, so a component in both shows once.
+ */
 export function collectSubcomponents(
   blocks: Record<string, BlockInfo>,
-  data: EmberMeta
+  data: EmberMeta,
+  listed: ListedSubcomponents = {}
 ): SubcomponentRef[] {
   const seen = new Set<string>();
+  const seenComponents = new Set<string>();
 
   const result: SubcomponentRef[] = [];
 
@@ -121,26 +130,47 @@ export function collectSubcomponents(
         continue;
       }
 
-      seen.add(name);
+      // A component that isn't shown doesn't stand in for a listed one.
+      const show = (ref: SubcomponentRef) => {
+        seen.add(name);
+
+        if (filePath) seenComponents.add(`${filePath}#${exportName}`);
+
+        result.push(ref);
+      };
 
       if (importPath) {
-        result.push({ name, importPath });
+        show({ name, importPath });
       } else if (filePath && Object.hasOwn(data, filePath)) {
         const entry = data[filePath] as ComponentFile;
 
         if (Object.hasOwn(entry.signatures, exportName)) {
-          const sig = entry.signatures[exportName];
-
-          result.push({
-            name,
-            signature: applyModifiers(sig, modifiers)
-          });
+          show({ name, signature: applyModifiers(entry.signatures[exportName], modifiers) });
         }
       } else if (filePath) {
         // Project-local file without an extractable signature
         // (e.g. a bare template-only component) — still list it by name.
-        result.push({ name });
+        show({ name });
       }
+    }
+  }
+
+  for (const [name, { file, signatureName }] of Object.entries(listed)) {
+    // A component whose file isn't known can't be told from another by it.
+    const key = file && signatureName ? `${file}#${signatureName}` : undefined;
+
+    if (!seen.has(name) && !(key && seenComponents.has(key))) {
+      const entry: unknown = file ? data[file] : undefined;
+      const signature =
+        signatureName && hasSignatureMap(entry) && Object.hasOwn(entry.signatures, signatureName)
+          ? entry.signatures[signatureName]
+          : undefined;
+
+      seen.add(name);
+
+      if (key) seenComponents.add(key);
+
+      result.push({ name, signature });
     }
   }
 

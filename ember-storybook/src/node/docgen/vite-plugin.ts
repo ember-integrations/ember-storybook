@@ -1,16 +1,18 @@
 import path from 'node:path';
 
+import { componentFileOf, subcomponentFilesOf } from '../manifest';
 import { parseStoryFile } from '../parser';
 import { getStoryFiles, isComponentFile, isStoryFile } from '../shared';
 import { type ContributorAPI } from '../vite-plugin-orchestrator';
-import { runTypeDoc } from './docgen';
+import { byAbsolutePath, runTypeDoc } from './docgen';
 
 import type { ComponentSignatureMap } from 'ember-docgen';
 import type { Plugin } from 'vite';
 
 interface ComponentRef {
   componentName: string;
-  componentPath: string;
+  /** The component's file, if any, then the files of the meta's `subcomponents`. */
+  paths: string[];
 }
 
 interface SignaturesState {
@@ -22,7 +24,7 @@ function isReferenced(state: SignaturesState, componentFile: string): boolean {
   const abs = path.resolve(componentFile);
 
   for (const r of state.storyToRef.values()) {
-    if (r.componentPath === abs) return true;
+    if (r.paths.includes(abs)) return true;
   }
 
   return false;
@@ -30,32 +32,26 @@ function isReferenced(state: SignaturesState, componentFile: string): boolean {
 
 function resolveComponentRef(storyFilePath: string): ComponentRef | undefined {
   const result = parseStoryFile(storyFilePath);
+  const componentFile = componentFileOf(result);
+  const paths = [...(componentFile ? [componentFile] : []), ...subcomponentFilesOf(result)];
 
-  if (!result?.component.file) return undefined;
+  if (paths.length === 0) return undefined;
 
-  const componentPath = path.resolve(result.component.file);
-
-  return { componentName: result.meta.component ?? '', componentPath };
+  return { componentName: result?.meta.component ?? '', paths };
 }
 
-async function addSignatures(
-  state: SignaturesState,
+/** Extracts the component files whose signatures aren't in `signatures` yet. */
+async function extractMissing(
+  signatures: ComponentSignatureMap,
   componentPaths: string[]
-): Promise<SignaturesState> {
-  const absPaths = componentPaths.map((cp) => path.resolve(cp));
-  const missing = absPaths.filter((abs) => !Object.hasOwn(state.signatures, abs));
+): Promise<ComponentSignatureMap> {
+  // `signatures` is keyed relative to the tsconfig's directory.
+  const known = new Set(byAbsolutePath(signatures).keys());
+  const missing = new Set(
+    componentPaths.map((cp) => path.resolve(cp)).filter((abs) => !known.has(abs))
+  );
 
-  if (missing.length === 0) return state;
-
-  const newSigs = await runTypeDoc(missing);
-
-  const merged = { ...state.signatures };
-
-  for (const [filePath, compSigs] of Object.entries(newSigs)) {
-    merged[filePath] = { ...merged[filePath], ...compSigs };
-  }
-
-  return { ...state, signatures: merged };
+  return missing.size > 0 ? runTypeDoc([...missing]) : {};
 }
 
 export function signaturesContributor(api: ContributorAPI): Plugin {
@@ -66,6 +62,24 @@ export function signaturesContributor(api: ContributorAPI): Plugin {
 
   function contributeState() {
     api.contribute('signatures', state.signatures);
+  }
+
+  // Merged into the state as it is once extraction is done, not as it was when
+  // it began. Whether any signatures were added.
+  function addSignatures(extracted: ComponentSignatureMap): boolean {
+    const entries = Object.entries(extracted);
+
+    if (entries.length === 0) return false;
+
+    const merged = { ...state.signatures };
+
+    for (const [filePath, compSigs] of entries) {
+      merged[filePath] = { ...merged[filePath], ...compSigs };
+    }
+
+    state = { ...state, signatures: merged };
+
+    return true;
   }
 
   function discoverAll() {
@@ -90,20 +104,21 @@ export function signaturesContributor(api: ContributorAPI): Plugin {
     if (!ref) return;
 
     state.storyToRef.set(storyFile, ref);
-    state = await addSignatures(state, [ref.componentPath]);
-    contributeState();
+
+    if (addSignatures(await extractMissing(state.signatures, ref.paths))) contributeState();
   }
 
-  function processStoryChange(storyFile: string) {
+  async function processStoryChange(storyFile: string) {
     state.storyToRef.delete(storyFile);
 
     const ref = resolveComponentRef(storyFile);
 
-    if (ref) {
-      state.storyToRef.set(storyFile, ref);
-    }
+    if (!ref) return;
 
-    contributeState();
+    state.storyToRef.set(storyFile, ref);
+
+    // The change may add a subcomponent.
+    if (addSignatures(await extractMissing(state.signatures, ref.paths))) contributeState();
   }
 
   function processStoryUnlink(storyFile: string) {
@@ -116,14 +131,7 @@ export function signaturesContributor(api: ContributorAPI): Plugin {
 
     if (!isReferenced(state, absFile)) return;
 
-    const newSigs = await runTypeDoc([absFile]);
-    const merged = { ...state.signatures };
-
-    for (const [filePath, compSigs] of Object.entries(newSigs)) {
-      merged[filePath] = { ...merged[filePath], ...compSigs };
-    }
-
-    state = { ...state, signatures: merged };
+    addSignatures(await runTypeDoc([absFile]));
     contributeState();
   }
 
@@ -134,9 +142,9 @@ export function signaturesContributor(api: ContributorAPI): Plugin {
       await api.storyFilesReady();
       discoverAll();
 
-      const allPaths = [...new Set(Array.from(state.storyToRef.values(), (r) => r.componentPath))];
+      const allPaths = [...new Set(Array.from(state.storyToRef.values(), (r) => r.paths).flat())];
 
-      state = await addSignatures(state, allPaths);
+      addSignatures(await extractMissing(state.signatures, allPaths));
       contributeState();
     },
 
@@ -151,7 +159,7 @@ export function signaturesContributor(api: ContributorAPI): Plugin {
 
       server.watcher.on('change', (changedFile) => {
         if (isStoryFile(changedFile)) {
-          processStoryChange(changedFile);
+          void processStoryChange(changedFile);
         } else if (isComponentFile(changedFile)) {
           void processComponentChange(changedFile);
         }

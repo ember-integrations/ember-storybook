@@ -21,12 +21,14 @@ import { shouldShowArgsSection } from './extractArgTypes';
 import { collectSubcomponents } from './signature';
 
 import type { EmberMeta } from '../../node/types';
+import type { ListedSubcomponents } from './signature';
 import type { ComponentSignature } from 'ember-docgen';
 
-function addSignature(
+export function addSignature(
   signature: ComponentSignature,
   data: EmberMeta,
-  metaArgTypes?: Record<string, unknown>
+  metaArgTypes?: Record<string, unknown>,
+  listed?: ListedSubcomponents
 ) {
   const children: ReactNode[] = [];
 
@@ -42,17 +44,18 @@ function addSignature(
     children.push(createElement(Subheading, undefined, 'Args'), createElement(Controls));
   }
 
+  const subcomponents = collectSubcomponents(signature.blocks, data, listed);
+
   if (Object.keys(signature.blocks).length > 0) {
-    const subcomponents = collectSubcomponents(signature.blocks, data);
     const subcomponentNames = new Set(subcomponents.map((s) => s.name));
 
     children.push(
       createElement(BlocksSection, { blocks: signature.blocks, subcomponentNames, data })
     );
+  }
 
-    if (subcomponents.length > 0) {
-      children.push(createElement(SubcomponentsArea, { components: subcomponents, data }));
-    }
+  if (subcomponents.length > 0) {
+    children.push(createElement(SubcomponentsArea, { components: subcomponents, data }));
   }
 
   if (Object.keys(signature.style.customProperties).length > 0) {
@@ -127,7 +130,21 @@ export default function Page() {
   ];
 
   if (signature) {
-    children.push(...addSignature(signature, data, resolved.preparedMeta?.argTypes));
+    children.push(
+      ...addSignature(
+        signature,
+        data,
+        resolved.preparedMeta?.argTypes,
+        storyComponent?.subcomponents
+      )
+    );
+  } else {
+    // The meta's subcomponents are documented without the component's signature.
+    const subcomponents = collectSubcomponents({}, data, storyComponent?.subcomponents);
+
+    if (subcomponents.length > 0) {
+      children.push(createElement(SubcomponentsArea, { components: subcomponents, data }));
+    }
   }
 
   children.push(createElement(Stories));

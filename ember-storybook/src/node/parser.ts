@@ -10,6 +10,8 @@ import { Default, type ExportedName, normalizeFilePath } from './shared';
 import {
   docsDescription,
   hidesArgs,
+  type ListedComponents,
+  listedComponents,
   mergeArgs,
   propertyNames,
   readsAllArgs,
@@ -93,6 +95,15 @@ export interface StoryFile {
      */
     importedName?: string;
   };
+
+  /**
+   * `meta.subcomponents`, resolved like `component`, under the name the meta
+   * gives each. A member (`List.Item`) has no file or signature name.
+   */
+  subcomponents: Record<string, StoryFile['component']>;
+
+  /** What of `meta.subcomponents` couldn't be read, as phrases: see `listedComponents`. */
+  unreadableSubcomponents: string[];
 
   stories: (StaticStory & { inlineTemplate?: string })[];
 
@@ -310,6 +321,32 @@ function referencedFunctionName(node: unknown): string | undefined {
   return undefined;
 }
 
+/** The component a story file's `localName` is imported as: its file and the key of its signature. */
+function resolveComponent(
+  storyPath: string,
+  localName: string,
+  importMap: Map<string, { source: string; importedName: string | undefined }>
+): StoryFile['component'] {
+  const importInfo = importMap.get(localName);
+  const compPath = importInfo && resolveLocalComponentFile(storyPath, importInfo.source);
+
+  if (!importInfo || !compPath) {
+    // Not a local relative import (alias or bare specifier), or the file does not
+    // exist. No signature can be extracted from it, so report the local name.
+    return { signatureName: localName };
+  }
+
+  const compMeta = parseComponentFile(compPath);
+  const signatureName = findSignatureName(compMeta, importInfo.importedName);
+
+  return {
+    file: compPath,
+    signatureName: signatureName ?? localName,
+    name: signatureName === Default ? (compMeta?.[Default] ?? localName) : undefined,
+    importedName: importInfo.importedName
+  };
+}
+
 /**
  * Parse a story file and return metadata about the component it references,
  * including template sources for each named story export.
@@ -326,6 +363,7 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
   let metaRender: unknown;
   let storyAnnotations: Record<string, Record<string, unknown> | undefined> = {};
   let docs: StoryFileDocs = { args: {}, stories: {} };
+  let metaSubcomponents: ListedComponents = { components: {}, unreadable: [] };
 
   try {
     const csf = loadCsf(processedCode, {
@@ -338,6 +376,7 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
     stories = parsed.stories;
     metaVariableName = csf._metaVariableName;
     metaRender = csf._metaAnnotations.render;
+    metaSubcomponents = listedComponents(csf._metaAnnotations.subcomponents);
     storyAnnotations = csf._storyAnnotations;
 
     const metaHidesArgs = hidesArgs(csf._metaNode);
@@ -586,47 +625,18 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
   }
 
   // ── 3. Resolve component ──
-  const localComponentName = meta.component;
-
-  if (!localComponentName) {
-    return { meta: meta, component: {}, stories, docs };
-  }
-
-  const importInfo = importMap.get(localComponentName);
-
-  if (!importInfo) {
-    return {
-      meta,
-      component: { signatureName: localComponentName },
-      stories,
-      docs
-    };
-  }
-
-  const compPath = resolveLocalComponentFile(storyPath, importInfo.source);
-
-  if (!compPath) {
-    // Not a local relative import (alias or bare specifier), or the file does not
-    // exist. No signature can be extracted from it, so report the local name.
-    return {
-      meta,
-      component: { signatureName: localComponentName },
-      stories,
-      docs
-    };
-  }
-
-  const compMeta = parseComponentFile(compPath);
-  const signatureName = findSignatureName(compMeta, importInfo.importedName);
+  const subcomponents = Object.fromEntries(
+    Object.entries(metaSubcomponents.components).map(([name, localName]) => [
+      name,
+      localName === undefined ? {} : resolveComponent(storyPath, localName, importMap)
+    ])
+  );
 
   return {
     meta,
-    component: {
-      file: compPath,
-      signatureName: signatureName ?? localComponentName,
-      name: signatureName === Default ? (compMeta?.[Default] ?? localComponentName) : undefined,
-      importedName: importInfo.importedName
-    },
+    component: meta.component ? resolveComponent(storyPath, meta.component, importMap) : {},
+    subcomponents,
+    unreadableSubcomponents: metaSubcomponents.unreadable,
     stories,
     docs
   };

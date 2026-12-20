@@ -35,9 +35,35 @@ function titleLeaf(title: string | undefined): string | undefined {
   return title?.split('/').pop();
 }
 
+let warnedSubcomponents = false;
+
+/**
+ * Storybook's Controls and ArgTypes blocks add a tab for each of the meta's
+ * `subcomponents` and ask `extractArgTypes` for its args, which throws for Ember.
+ * The docs page documents them itself, so Storybook gets none. `subcomponents` is
+ * the meta's own object, which the prepared meta and stories share, so it is emptied
+ * in place: a literal per story file keeps a shared one from ending up empty.
+ */
+function hideSubcomponents(context: StoryContextForEnhancers<EmberRenderer>): StrictArgTypes {
+  const { subcomponents } = context;
+  const kept = Object.keys(subcomponents ?? {}).filter(
+    (name) => !Reflect.deleteProperty(subcomponents ?? {}, name)
+  );
+
+  if (kept.length > 0 && !warnedSubcomponents) {
+    warnedSubcomponents = true;
+    console.warn(
+      `[ember-storybook] "${context.title}": meta.subcomponents can't be emptied, so Storybook's Controls will fail on ${kept.join(', ')}. It is frozen or a module namespace: write it as an object literal.`
+    );
+  }
+
+  return context.argTypes;
+}
+
 export const argTypesEnhancers: ((
   context: StoryContextForEnhancers<EmberRenderer>
 ) => StrictArgTypes)[] = [
+  hideSubcomponents,
   (context) => {
     const filePath = (context.parameters as Record<string, unknown>).fileName as string | undefined;
 

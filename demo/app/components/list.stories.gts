@@ -1,11 +1,13 @@
 import { fn } from 'storybook/test';
 
 import { List } from './list.gts';
+import { NavLink } from './nav-link.gts';
 
 // More on how to set up stories at: https://storybook.js.org/docs/writing-stories
 export default {
   title: 'List',
   component: List,
+  subcomponents: { NavLink },
   args: { update: fn(), activateItem: fn() }
 };
 

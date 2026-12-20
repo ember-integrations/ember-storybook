@@ -589,6 +589,161 @@ export const Extended = Default.extend({ args: { name: 'Tomster' } });
   });
 });
 
+describe('parseStoryFile — meta.subcomponents', () => {
+  test('resolves each subcomponent like the component, under the name the meta gives it', () => {
+    using fix = tempFixture({
+      'list.gts': `export const List = <template>List</template>;`,
+      'link.gts': `export const NavLink = <template>Link</template>;`,
+      'item.gts': `export default class Item {}`,
+      'card.gts': `const Card = <template>Card</template>;\nexport { Card as CardExport };`,
+      'list.stories.gts': `
+import { List } from './list.gts';
+import { NavLink } from './link.gts';
+import Item from './item.gts';
+import { CardExport as Aliased } from './card.gts';
+export default {
+  component: List,
+  subcomponents: { NavLink, 'List item': Item, Card: Aliased }
+} satisfies Meta;
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'list.stories.gts')) as StoryFile;
+
+    expect(Object.keys(result.subcomponents)).toEqual(['NavLink', 'List item', 'Card']);
+    expect(result.subcomponents.NavLink).toMatchObject({
+      file: expect.stringMatching(/link\.gts$/) as string,
+      signatureName: 'NavLink'
+    });
+    expect(result.subcomponents['List item']).toMatchObject({
+      file: expect.stringMatching(/item\.gts$/) as string,
+      signatureName: Default,
+      name: 'Item'
+    });
+    expect(result.subcomponents.Card).toMatchObject({
+      file: expect.stringMatching(/card\.gts$/) as string,
+      signatureName: 'CardExport'
+    });
+  });
+
+  test('reads them from preview.meta() and a deferred meta variable', () => {
+    using fix = tempFixture({
+      'link.gts': `export const NavLink = <template>Link</template>;`,
+      'next.stories.gts': `
+import preview from '../.storybook/preview';
+import { NavLink } from './link.gts';
+const meta = preview.meta({ component: NavLink, subcomponents: { NavLink } });
+`.trim(),
+      'meta.stories.gts': `
+import { NavLink } from './link.gts';
+const meta = { component: NavLink, subcomponents: { Link: NavLink } } satisfies Meta;
+export default meta;
+`.trim()
+    });
+
+    const next = parseStoryFile(path.join(fix.base, 'next.stories.gts')) as StoryFile;
+    const deferred = parseStoryFile(path.join(fix.base, 'meta.stories.gts')) as StoryFile;
+
+    expect(next.subcomponents.NavLink.signatureName).toBe('NavLink');
+    expect(deferred.subcomponents.Link.signatureName).toBe('NavLink');
+  });
+
+  test('reads the object through `as` and `satisfies`', () => {
+    using fix = tempFixture({
+      'link.gts': `export const NavLink = <template>Link</template>;`,
+      'list.stories.gts': `
+import { NavLink } from './link.gts';
+export default {
+  component: NavLink,
+  subcomponents: ({ Link: NavLink as typeof NavLink }) as const satisfies Record<string, unknown>
+} satisfies Meta;
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'list.stories.gts')) as StoryFile;
+
+    expect(result.subcomponents.Link.signatureName).toBe('NavLink');
+    expect(result.unreadableSubcomponents).toEqual([]);
+  });
+
+  test('keeps what it cannot resolve by name, a member without a file, and reports what it cannot read', () => {
+    using fix = tempFixture({
+      'list.gts': `export const List = <template>List</template>;`,
+      'list.stories.gts': `
+import { List } from './list.gts';
+import { Select } from 'some-addon';
+const local = <template>Local</template>;
+export default {
+  component: List,
+  subcomponents: { Select, local, Item: List.Item, ...others, call: make(), [key]: List }
+} satisfies Meta;
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'list.stories.gts')) as StoryFile;
+
+    expect(result.subcomponents).toEqual({
+      Select: { signatureName: 'Select' },
+      local: { signatureName: 'local' },
+      Item: {}
+    });
+    expect(result.unreadableSubcomponents).toEqual([
+      'a spread',
+      '`call` (not a component name)',
+      'a computed key or a method'
+    ]);
+  });
+
+  test('reports a subcomponents value that is not an object literal', () => {
+    using fix = tempFixture({
+      'list.gts': `export const List = <template>List</template>;`,
+      'list.stories.gts': `
+import { List } from './list.gts';
+import * as Parts from './parts.gts';
+export default { component: List, subcomponents: Parts } satisfies Meta;
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'list.stories.gts')) as StoryFile;
+
+    expect(result.subcomponents).toEqual({});
+    expect(result.unreadableSubcomponents).toEqual(['not an object literal']);
+  });
+
+  test.each(['undefined', 'null', '(undefined as undefined)'])(
+    'has none, and nothing to report, for `subcomponents: %s`',
+    (value) => {
+      using fix = tempFixture({
+        'list.gts': `export const List = <template>List</template>;`,
+        'list.stories.gts': `
+import { List } from './list.gts';
+export default { component: List, subcomponents: ${value} } satisfies Meta;
+`.trim()
+      });
+
+      const result = parseStoryFile(path.join(fix.base, 'list.stories.gts')) as StoryFile;
+
+      expect(result.subcomponents).toEqual({});
+      expect(result.unreadableSubcomponents).toEqual([]);
+    }
+  );
+
+  test('has none without meta.subcomponents', () => {
+    using fix = tempFixture({
+      'list.gts': `export const List = <template>List</template>;`,
+      'list.stories.gts': `
+import { List } from './list.gts';
+export default { component: List } satisfies Meta;
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'list.stories.gts')) as StoryFile;
+
+    expect(result.subcomponents).toEqual({});
+    expect(result.unreadableSubcomponents).toEqual([]);
+  });
+});
+
 describe('parseComponentFile', () => {
   test('returns all declarations: exported, default, and internal', () => {
     using fix = tempFixture({

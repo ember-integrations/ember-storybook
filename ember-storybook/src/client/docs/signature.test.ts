@@ -393,4 +393,121 @@ describe('collectSubcomponents', () => {
     expect(result[0].name).toBe('CheckboxField');
     expect(result[0].signature).toBeDefined();
   });
+
+  describe('with the meta’s subcomponents', () => {
+    const yielded: Record<string, { params: BlockParam[] }> = {
+      default: {
+        params: [
+          {
+            name: 'Option',
+            type: 'Invokable',
+            componentRef: { filePath: './app/components/list.gts', exportName: 'Option' }
+          }
+        ]
+      }
+    };
+
+    const data: EmberMeta = {
+      './app/components/list.gts': { meta: {}, signatures: { Option: OPTION_FULL } },
+      './app/components/nav-link.gts': {
+        meta: {},
+        signatures: { NavLink: { ...OPTION_FULL, element: 'HTMLAnchorElement' } }
+      },
+      './app/components/other.gts': {
+        meta: {},
+        signatures: { Option: { ...OPTION_FULL, element: 'HTMLSpanElement' } }
+      }
+    };
+
+    test('adds them after the yielded ones, each with its signature', () => {
+      const result = collectSubcomponents(yielded, data, {
+        NavLink: { file: './app/components/nav-link.gts', signatureName: 'NavLink' }
+      });
+
+      expect(result.map((s) => s.name)).toEqual(['Option', 'NavLink']);
+      expect(result[1].signature?.element).toBe('HTMLAnchorElement');
+    });
+
+    test('lists them for a component that yields nothing', () => {
+      const result = collectSubcomponents({}, data, {
+        NavLink: { file: './app/components/nav-link.gts', signatureName: 'NavLink' }
+      });
+
+      expect(result.map((s) => s.name)).toEqual(['NavLink']);
+    });
+
+    test('shows a component both yielded and listed once, under its yielded name', () => {
+      const result = collectSubcomponents(yielded, data, {
+        'List option': { file: './app/components/list.gts', signatureName: 'Option' },
+        Option: { file: './app/components/other.gts', signatureName: 'Option' },
+        Link: { file: './app/components/nav-link.gts', signatureName: 'NavLink' },
+        'Same link': { file: './app/components/nav-link.gts', signatureName: 'NavLink' }
+      });
+
+      expect(result.map((s) => s.name)).toEqual(['Option', 'Link']);
+      // The listed `Option` from another file is dropped: the yielded one wins.
+      expect(result[0].signature?.element).toBe('HTMLOptionElement');
+    });
+
+    test('shows a default export both yielded and listed once', () => {
+      const blocks: Record<string, { params: BlockParam[] }> = {
+        default: {
+          params: [
+            {
+              name: 'Item',
+              type: 'Invokable',
+              componentRef: { filePath: './app/components/item.gts', exportName: Default }
+            }
+          ]
+        }
+      };
+      const result = collectSubcomponents(
+        blocks,
+        {
+          './app/components/item.gts': {
+            meta: { [Default]: 'ListItem' },
+            signatures: { [Default]: OPTION_FULL }
+          }
+        },
+        { 'The item': { file: './app/components/item.gts', signatureName: Default } }
+      );
+
+      expect(result.map((s) => s.name)).toEqual(['ListItem']);
+    });
+
+    test('still lists a listed component when the yielded one has nothing to show', () => {
+      const blocks: Record<string, { params: BlockParam[] }> = {
+        default: {
+          params: [
+            {
+              name: 'Gone',
+              type: 'Invokable',
+              componentRef: { filePath: './app/components/nav-link.gts', exportName: 'Gone' }
+            }
+          ]
+        }
+      };
+      // The file is known, but it has no `Gone` to show for the yielded one.
+      const result = collectSubcomponents(blocks, data, {
+        Gone: { file: './app/components/nav-link.gts', signatureName: 'Gone' },
+        'Same gone': { file: './app/components/nav-link.gts', signatureName: 'Gone' }
+      });
+
+      expect(result).toEqual([{ name: 'Gone', signature: undefined }]);
+    });
+
+    test('keeps one it has no signature for, by name', () => {
+      const result = collectSubcomponents({}, data, {
+        Select: { signatureName: 'Select' },
+        Other: { signatureName: 'Other' },
+        Missing: { file: './app/components/missing.gts', signatureName: 'Missing' }
+      });
+
+      expect(result).toEqual([
+        { name: 'Select', signature: undefined },
+        { name: 'Other', signature: undefined },
+        { name: 'Missing', signature: undefined }
+      ]);
+    });
+  });
 });
