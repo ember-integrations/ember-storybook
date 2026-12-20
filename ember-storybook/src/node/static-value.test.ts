@@ -106,6 +106,8 @@ export const Spy = Base.extend({ args: { count: fn() } });
 const shared = { count: 9 };
 export const Shared = Base.extend({ args: { ...shared } });
 export const Wrapped = Base.extend({ ...shared }) as typeof Base;
+export const Cast = Base.extend({}) as typeof Base;
+export const Plain = meta.story({}), Second = Base.extend({ args: { name: 'Cy' } });
 `.trim()
     });
 
@@ -131,6 +133,12 @@ export const Wrapped = Base.extend({ ...shared }) as typeof Base;
     expect(docs('greetings--spy')).toEqual({ args: {}, argNames: ['count', 'onGreet'] });
     expect(docs('greetings--shared')).toEqual({ args: {}, argNames: undefined });
     expect(docs('greetings--wrapped')).toEqual({ args: {}, argNames: undefined });
+    expect(docs('greetings--cast')).toEqual({ args: { count: 2 }, argNames: ['count', 'onGreet'] });
+    // A story after the first in its export.
+    expect(docs('greetings--second')).toEqual({
+      args: { count: 2, name: 'Cy' },
+      argNames: ['count', 'onGreet', 'name']
+    });
   });
 
   test("doesn't name the args a spread story brings in", () => {
@@ -150,6 +158,8 @@ const Listed = { args: { name: 'Bob' } };
 export { Listed };
 export const Alias = Base;
 export const Typed = { args: { name: 'Ada' } } satisfies StoryObj;
+export const Computed = { args: { name: 'Ada' }, ['args']: { name: 'Bob' } };
+export const ComputedFirst = { ['args']: { name: 'Bob' }, args: { name: 'Ada' } };
 `.trim()
     });
 
@@ -175,6 +185,40 @@ export const Typed = { args: { name: 'Ada' } } satisfies StoryObj;
     expect(docs('greetings--listed')).toEqual({ args: {}, argNames: undefined });
     expect(docs('greetings--alias')).toEqual({ args: {}, argNames: undefined });
     expect(docs('greetings--typed')).toEqual({ args: { name: 'Ada' }, argNames: ['name'] });
+    // A computed key may set args again.
+    expect(docs('greetings--computed')).toEqual({ args: {}, argNames: undefined });
+    expect(docs('greetings--computed-first')).toEqual({
+      args: { name: 'Ada' },
+      argNames: ['name']
+    });
+  });
+
+  test('reads the args a CSF 2 story sets after bind()', () => {
+    using fix = tempFixture({
+      'test.stories.gts': `
+import { Greeting } from './greeting.gts';
+export default { title: 'Greetings', component: Greeting };
+const Template = (args) => ({ args });
+export const Plain = Template.bind(null);
+Plain.args = { name: 'Ada' };
+export const Bound = Template.bind({ ...Plain });
+Bound.args = { count: 2 };
+export const Spread = Template.bind({});
+Spread.args = { ...Plain.args, count: 2 };
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
+    const docs = (id: string) => {
+      const { args, argNames } = result.docs.stories[id] ?? {};
+
+      return { args, argNames };
+    };
+
+    expect(docs('greetings--plain')).toEqual({ args: { name: 'Ada' }, argNames: ['name'] });
+    // `bind()` takes a `this`, not the story's args.
+    expect(docs('greetings--bound')).toEqual({ args: { count: 2 }, argNames: ['count'] });
+    expect(docs('greetings--spread')).toEqual({ args: { count: 2 }, argNames: undefined });
   });
 
   test("doesn't name the meta's args where a spread may set them", () => {

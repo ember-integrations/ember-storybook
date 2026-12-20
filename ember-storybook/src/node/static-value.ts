@@ -150,8 +150,8 @@ export function propertyNames(node: unknown): string[] | undefined {
 }
 
 // The expression inside `satisfies`, `as`, `!` and parentheses.
-function unwrap(node: unknown): unknown {
-  let current = node;
+export function unwrap<T>(node: T): T {
+  let current: unknown = node;
 
   while (
     isNode(current) &&
@@ -166,12 +166,13 @@ function unwrap(node: unknown): unknown {
     current = current.expression;
   }
 
-  return current;
+  return current as T;
 }
 
 /**
  * Whether a meta or story object may set args that csf-tools, which reads only
- * its own `args` key, misses: through a spread after that key, or a quoted one.
+ * its own `args` key, misses: through a spread or a computed key after that
+ * key, or a quoted one.
  */
 export function hidesArgs(node: unknown): boolean {
   if (!isNode(node) || node.type !== 'ObjectExpression') return false;
@@ -179,13 +180,26 @@ export function hidesArgs(node: unknown): boolean {
   let hidden = false;
 
   for (const property of node.properties as Node[]) {
-    if (property.type === 'SpreadElement') hidden = true;
+    if (property.type === 'SpreadElement' || property.computed) hidden = true;
     else if (propertyKey(property) === 'args') {
       hidden = (property.key as Node).type !== 'Identifier';
     }
   }
 
   return hidden;
+}
+
+function isMethodCall(node: Node, name: string): boolean {
+  const callee = node.callee;
+
+  return (
+    isNode(callee) &&
+    callee.type === 'MemberExpression' &&
+    !callee.computed &&
+    isNode(callee.property) &&
+    callee.property.type === 'Identifier' &&
+    callee.property.name === name
+  );
 }
 
 /**
@@ -199,8 +213,12 @@ export function readsAllArgs(declaration: unknown): boolean {
 
   let node = declaration.type === 'VariableDeclarator' ? unwrap(declaration.init) : undefined;
 
-  // `meta.story({ … })`, `Base.extend({ … })` or CSF 2's `Template.bind({})`.
   if (isNode(node) && node.type === 'CallExpression') {
+    // CSF 2's `Template.bind({})` takes a `this`; the story's args are set
+    // after it (`Story.args = { … }`), where csf-tools reads them.
+    if (isMethodCall(node, 'bind')) return true;
+
+    // `meta.story({ … })` or `Base.extend({ … })`.
     const [annotations] = node.arguments as unknown[];
 
     if (annotations === undefined) return true;

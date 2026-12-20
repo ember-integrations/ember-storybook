@@ -318,6 +318,25 @@ export const B: StoryObj = {
     expect(b?.inlineTemplate).toBe('<Y>{{args.b}}');
   });
 
+  test('gives each story in one export its own template', () => {
+    using fix = tempFixture({
+      'test.stories.gts': `
+export default { component: X } satisfies Meta;
+export const A: StoryObj = {
+    render: (args) => <template><X @a={{args.a}} /></template>
+  },
+  B: StoryObj = {
+    render: (args) => <template><Y>{{args.b}}</template>
+  };
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
+
+    expect(findStory(result.stories, 'A')?.inlineTemplate).toBe('<X @a={{args.a}} />');
+    expect(findStory(result.stories, 'B')?.inlineTemplate).toBe('<Y>{{args.b}}');
+  });
+
   test('skips non-template call expressions', () => {
     using fix = tempFixture({
       'test.stories.gts': `
@@ -453,6 +472,7 @@ export const Shouting = RTL.extend({
 export const Own = LTR.extend({
   render: (args) => <template><Greeting @name={{args.name}} dir="ltr" /></template>
 });
+export const Cast = LTR.extend({}) as typeof LTR;
 `.trim()
     });
 
@@ -462,8 +482,12 @@ export const Own = LTR.extend({
       'greetings--ltr',
       'greetings--rtl',
       'greetings--shouting',
-      'greetings--own'
+      'greetings--own',
+      'greetings--cast'
     ]);
+    expect(findStory(result.stories, 'Cast')?.inlineTemplate).toBe(
+      '<Greeting @name={{args.name}} />'
+    );
     expect(findStory(result.stories, 'RTL')?.inlineTemplate).toBe(
       '<Greeting @name={{args.name}} />'
     );

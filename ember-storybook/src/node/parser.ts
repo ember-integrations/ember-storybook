@@ -13,7 +13,8 @@ import {
   mergeArgs,
   propertyNames,
   readsAllArgs,
-  staticProperties
+  staticProperties,
+  unwrap
 } from './static-value';
 
 import type {
@@ -374,6 +375,11 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
   const storiesByExport = new Map<string, StaticStory & { inlineTemplate?: string }>();
   // `export const RTL = LTR.extend({ … })` → RTL → LTR
   const extendedStories = new Map<string, string>();
+  // Each exported declaration's story, which the templates inside it are for
+  const exportedDeclarators = new Map<
+    VariableDeclarator,
+    (StaticStory & { inlineTemplate?: string }) | undefined
+  >();
   // Inside the meta's declaration (`export default { … }` or the meta variable),
   // and inside its `render`
   let metaDepth = 0;
@@ -421,38 +427,35 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
 
     ExportNamedDeclaration(node) {
       if (node.declaration?.type !== 'VariableDeclaration') return;
-      if (node.declaration.declarations.length === 0) return;
 
-      const first = node.declaration.declarations[0];
+      for (const declarator of node.declaration.declarations) {
+        if (declarator.id.type !== 'Identifier') continue;
 
-      if (first.id.type !== 'Identifier') return;
+        const name = (declarator.id as { name: string }).name;
+        // Storybook builds the story id from the export name split into words
+        // (`WithLongName` -> `with-long-name`), not from the raw export name.
+        const suffix = `--${sanitize(storyNameFromExport(name))}`;
+        const story = stories.find(
+          (s) => (s.localName ?? s.name) === name || s.id.endsWith(suffix)
+        );
 
-      const name = (first.id as { name: string }).name;
-      // Storybook builds the story id from the export name split into words
-      // (`WithLongName` -> `with-long-name`), not from the raw export name.
-      const suffix = `--${sanitize(storyNameFromExport(name))}`;
-      const story = stories.find((s) => (s.localName ?? s.name) === name || s.id.endsWith(suffix));
+        if (story) storiesByExport.set(name, story);
 
-      if (story) storiesByExport.set(name, story);
+        const init = unwrap(declarator.init);
 
-      const init = first.init;
+        if (
+          init?.type === 'CallExpression' &&
+          init.callee.type === 'MemberExpression' &&
+          !init.callee.computed &&
+          init.callee.object.type === 'Identifier' &&
+          init.callee.property.type === 'Identifier' &&
+          init.callee.property.name === 'extend'
+        ) {
+          extendedStories.set(name, init.callee.object.name);
+        }
 
-      if (
-        init?.type === 'CallExpression' &&
-        init.callee.type === 'MemberExpression' &&
-        !init.callee.computed &&
-        init.callee.object.type === 'Identifier' &&
-        init.callee.property.type === 'Identifier' &&
-        init.callee.property.name === 'extend'
-      ) {
-        extendedStories.set(name, init.callee.object.name);
+        exportedDeclarators.set(declarator, story);
       }
-
-      exportStack.push(story);
-    },
-
-    'ExportNamedDeclaration:exit'() {
-      exportStack.pop();
     },
 
     ExportDefaultDeclaration() {
@@ -465,10 +468,12 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
 
     VariableDeclarator(node) {
       if (isMetaDeclarator(node)) metaDepth++;
+      if (exportedDeclarators.has(node)) exportStack.push(exportedDeclarators.get(node));
     },
 
     'VariableDeclarator:exit'(node) {
       if (isMetaDeclarator(node)) metaDepth--;
+      if (exportedDeclarators.has(node)) exportStack.pop();
     },
 
     Property(node) {
