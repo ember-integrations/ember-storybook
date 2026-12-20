@@ -221,6 +221,26 @@ Spread.args = { ...Plain.args, count: 2 };
     expect(docs('greetings--spread')).toEqual({ args: { count: 2 }, argNames: undefined });
   });
 
+  test("doesn't name the args of a story another function makes", () => {
+    using fix = tempFixture({
+      'test.stories.gts': `
+import { Greeting } from './greeting.gts';
+export default { title: 'Greetings', component: Greeting };
+const makeStory = (args) => ({ args });
+export const Made = makeStory({ name: 'Ada' });
+export const MadeEmpty = makeStory();
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
+
+    expect(result.docs.stories['greetings--made']).toMatchObject({ args: {}, argNames: undefined });
+    expect(result.docs.stories['greetings--made-empty']).toMatchObject({
+      args: {},
+      argNames: undefined
+    });
+  });
+
   test("doesn't name the meta's args where a spread may set them", () => {
     using fix = tempFixture({
       'spread.stories.gts': `

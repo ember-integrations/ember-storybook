@@ -204,8 +204,9 @@ function isMethodCall(node: Node, name: string): boolean {
 
 /**
  * Whether csf-tools reads every arg a story sets, from the story's declaration:
- * not where it can't see the story's object (in `export { … }`, or an alias of
- * another story), or where the object hides some.
+ * not where it can't see the story's object (in `export { … }`, an alias of
+ * another story, or a story a function other than `story()` or `extend()`
+ * makes), or where the object hides some.
  */
 export function readsAllArgs(declaration: unknown): boolean {
   if (!isNode(declaration)) return false;
@@ -218,7 +219,10 @@ export function readsAllArgs(declaration: unknown): boolean {
     // after it (`Story.args = { … }`), where csf-tools reads them.
     if (isMethodCall(node, 'bind')) return true;
 
-    // `meta.story({ … })` or `Base.extend({ … })`.
+    // Only `meta.story({ … })` and `Base.extend({ … })` take the story's
+    // annotations; a story another function makes can set any args.
+    if (!isMethodCall(node, 'story') && !isMethodCall(node, 'extend')) return false;
+
     const [annotations] = node.arguments as unknown[];
 
     if (annotations === undefined) return true;
