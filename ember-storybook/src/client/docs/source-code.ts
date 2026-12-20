@@ -228,7 +228,20 @@ export function resolveTemplateArgs(
   return output;
 }
 
-/** An invocation of the component with the given args, for a story without its own template. */
+// Whether the component takes `key` as an argument. A story's argTypes can add
+// args that only serve the story. A signature that lists none may be one that
+// can't be read, so then every arg counts.
+function takesArg(sig: ComponentSignature | undefined, key: string): boolean {
+  if (!sig) return true;
+  if (Object.hasOwn(sig.blocks, key)) return false;
+
+  return Object.keys(sig.args).length === 0 || Object.hasOwn(sig.args, key);
+}
+
+/**
+ * An invocation of the component with the given args, for a story without its
+ * own template: only the args the component's signature says it takes.
+ */
 export function componentSource(
   name: string,
   sig: ComponentSignature | undefined,
@@ -236,7 +249,7 @@ export function componentSource(
   argTypes: ArgTypes
 ): string {
   const propsArray = Object.entries(args)
-    .filter(([k]) => !sig || !Object.hasOwn(sig.blocks, k))
+    .filter(([k]) => takesArg(sig, k))
     .map(([k, v]) => toArgument(k, v, argTypes))
     .filter(Boolean);
 

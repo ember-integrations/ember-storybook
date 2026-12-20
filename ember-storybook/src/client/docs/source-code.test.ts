@@ -126,6 +126,51 @@ describe('resolveTemplateArgs as text', () => {
   });
 });
 
+// A signature that takes the given args, as strings.
+function takingArgs(args: string[]): ComponentSignature {
+  return {
+    args: Object.fromEntries(
+      args.map((name) => [
+        name,
+        { type: { category: 'string', raw: 'string' }, required: false, description: '' }
+      ])
+    ),
+    blocks: {},
+    element: undefined,
+    style: { customProperties: {}, parts: {} }
+  };
+}
+
+describe('componentSource', () => {
+  test('passes only the args the component takes', () => {
+    expect(componentSource('Button', takingArgs(['label']), { label: 'Save', count: 3 }, {})).toBe(
+      '<Button @label="Save" />'
+    );
+  });
+
+  test('passes every arg without a signature, or with one that lists none', () => {
+    expect(componentSource('Button', undefined, { label: 'Save', count: 3 }, {})).toBe(
+      '<Button @label="Save" @count={{3}} />'
+    );
+    expect(componentSource('Button', takingArgs([]), { label: 'Save' }, {})).toBe(
+      '<Button @label="Save" />'
+    );
+  });
+
+  test('leaves out an unset arg', () => {
+    expect(
+      componentSource(
+        'Button',
+        takingArgs(['label', 'size']),
+        { label: 'Save', size: undefined },
+        {
+          size: {}
+        }
+      )
+    ).toBe('<Button @label="Save" />');
+  });
+});
+
 describe('generateBlockSourceCode', () => {
   test('binds the entries of a yielded hash with name and type keys', () => {
     const signature = {

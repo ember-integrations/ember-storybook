@@ -283,6 +283,27 @@ describe('storyExamples and args a story sets', () => {
   });
 });
 
+describe('storyExamples without a template', () => {
+  test('shows only the args the component takes', () => {
+    const parsed = storyFile({
+      stories: [{ id: 'button--plain' }] as StoryFile['stories'],
+      docs: {
+        args: { kind: 'primary', storyOnly: true },
+        argNames: ['kind', 'storyOnly'],
+        stories: { 'button--plain': { args: {}, argNames: [] } }
+      }
+    });
+
+    expect(
+      storyExamples(parsed, { name: 'Button', signature }, [entry('button--plain')]).map(
+        (example) => example.snippet
+      )
+    ).toEqual([
+      '<Button @kind="primary">\n  <:default as |Item index|>{{yield Item, index}}</:default>\n</Button>'
+    ]);
+  });
+});
+
 describe('storyExamples without a title', () => {
   test('finds the story by its own part of the id, and binds args it cannot print', () => {
     const parsed = storyFile({

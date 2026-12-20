@@ -33,7 +33,7 @@ Chosen option: **Only `args` entries**.
 
 `args` already contains merged defaults from meta.args plus any per-story overrides. Anything in `args` has a value the user cares about. Keys only in `argTypes` are irrelevant for source display — they'd produce noisy output with no meaningful values.
 
-Only `args` entries are iterated. Each entry is formatted as follows:
+Only `args` entries are iterated, and with the component's signature, only the args it takes: a story's argTypes can add args that only serve the story (#66). A signature that lists no args counts every arg, as it may be one that couldn't be read. Each entry is formatted as follows:
 
 | Value type | Format |
 |---|---|
@@ -48,7 +48,7 @@ Inline templates (`render()` with `<template>`) follow the same resolution logic
 ### Consequences
 
 - Good, because the generated source is minimal — only args the user has actually configured appear.
-- Bad, because the manifest can't see args set in `.storybook/preview`, so it leaves out what's bound to them.
+- Bad, because the manifest can't see args set in `.storybook/preview`, so it leaves out what's bound to them, and a signature docgen reads only in part leaves out the args it misses.
 - Bad, because users who want to see all available controls in the source (e.g., for documentation) have no built-in way to opt in.
 - Neutral, because the `allKeys` union approach was explored and discarded — it produced noise and required reverting.
 
@@ -64,4 +64,4 @@ This decision was refined through several iterations in a single session:
 2. The `allKeys` union of `args` + `argTypes` was tried — discarded because it produced noisy output including controls with no meaningful values.
 3. Bare `@key` was tried for argTypes-only keys — discarded because bare `@key` is invalid Ember/Glimmer syntax.
 4. Then: show only `args` entries, use `@key={{@key}}` for non-serializable values, skip everything else.
-5. #138 settled on printing values with no switch between values and bindings: args without a value are left out.
+5. #138 settled on printing values with no switch between values and bindings: args without a value are left out, as are args the component doesn't take (#66).
