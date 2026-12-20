@@ -41,18 +41,20 @@ Only `args` entries are iterated. Each entry is formatted as follows:
 | `number` / `boolean` | `@key={{42}}` / `@key={{true}}` |
 | Function / object (in argTypes) | `@key={{@key}}` (passthrough reference) |
 | Function / object (not in argTypes) | omitted |
+| `undefined` / `null` | omitted |
 
-Inline templates (`render()` with `<template>`) follow the same resolution logic via `resolveTemplateArgs`: `{{args.key}}` is substituted with the actual value, or with `{{@key}}` when the arg is not present in runtime args.
+Inline templates (`render()` with `<template>`) follow the same resolution logic via `resolveTemplateArgs`: `{{args.key}}` is substituted with the actual value, or with `{{@key}}` for a value it can't print. An attribute or argument bound to an arg without a value is left out (#136, #138), even where passing an attribute `undefined` removes the component's own: Storybook drops undefined args as controls change, so a cleared arg and an unset one look the same. Text, and a quoted attribute value, keep `{{@key}}` for an arg without a value. The components manifest reads args from source, and leaves one out only where it can name every arg the story and its meta set, inherited ones included. A spread after an object's own `args`, a quoted `'args'` key, or a story whose object it can't see (in `export { … }`, or an alias of another story) hides them.
 
 ### Consequences
 
 - Good, because the generated source is minimal — only args the user has actually configured appear.
+- Bad, because the manifest can't see args set in `.storybook/preview`, so it leaves out what's bound to them.
 - Bad, because users who want to see all available controls in the source (e.g., for documentation) have no built-in way to opt in.
 - Neutral, because the `allKeys` union approach was explored and discarded — it produced noise and required reverting.
 
 ### Confirmation
 
-`generateSource` iterates `Object.entries(args)` — verified by unit tests. The `toArgument` helper returns `@key={{@key}}` for any arg value that isn't string/number/boolean but has a matching key in `argTypes`.
+`generateSource` iterates `Object.entries(args)` — verified by unit tests. The `toArgument` helper returns `@key={{@key}}` for any arg value that isn't string/number/boolean, undefined or null but has a matching key in `argTypes`.
 
 ## More Information
 
@@ -61,4 +63,5 @@ This decision was refined through several iterations in a single session:
 1. Initially actions were filtered out (returning `undefined`) — discarded because actions are valid Ember arguments.
 2. The `allKeys` union of `args` + `argTypes` was tried — discarded because it produced noisy output including controls with no meaningful values.
 3. Bare `@key` was tried for argTypes-only keys — discarded because bare `@key` is invalid Ember/Glimmer syntax.
-4. Final approach: show only `args` entries (always has a value), use `@key={{@key}}` for non-serializable values, skip everything else.
+4. Then: show only `args` entries, use `@key={{@key}}` for non-serializable values, skip everything else.
+5. #138 settled on printing values with no switch between values and bindings: args without a value are left out.

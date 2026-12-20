@@ -5,6 +5,7 @@ import { componentSource, resolveTemplateArgs } from '../client/docs/source-code
 import { byAbsolutePath, runTypeDoc } from './docgen/docgen';
 import { parseStoryFile, type StoryFile } from './parser';
 import { Default } from './shared';
+import { mergeArgs } from './static-value';
 
 import type { BlockInfo, BlockParam, ComponentSignature } from 'ember-docgen';
 import type { ComponentManifest, ComponentsManifest, IndexEntry } from 'storybook/internal/types';
@@ -204,6 +205,9 @@ export interface StoryExample {
   snippet: string;
 }
 
+// The value of an arg the parser can't read: a snippet binds it as `{{@name}}`.
+const notStatic = Symbol('not static');
+
 /** Each story's example: its own template, else the component invoked with its args. */
 export function storyExamples(
   parsed: StoryFile | undefined,
@@ -221,11 +225,23 @@ export function storyExamples(
           // the story's own part of the id has to match.
           parsed?.stories.find((candidate) => storyPart(candidate.id) === storyPart(entry.id));
         const docs = parsed?.docs.stories[story?.id ?? entry.id];
-        const args = { ...parsed?.docs.args, ...docs?.args };
-        // Every arg counts as known, so a value a snippet can't print stays a binding.
+        // An arg set to a value that isn't static, such as a `fn()` spy, stays a
+        // binding, as every arg counts as known.
+        const args = {
+          ...Object.fromEntries(
+            [...(parsed?.docs.argNames ?? []), ...(docs?.argNames ?? [])].map((name) => [
+              name,
+              notStatic
+            ])
+          ),
+          ...mergeArgs(parsed?.docs.args ?? {}, docs?.args ?? {}, docs ? docs.argNames : [])
+        };
         const argTypes = Object.fromEntries(Object.keys(args).map((name) => [name, { name }]));
+        // An arg a template binds that the story doesn't set is left out, but
+        // only where a spread hides none of the names it sets.
+        const omitUnset = parsed?.docs.argNames !== undefined && docs?.argNames !== undefined;
         const snippet = story?.inlineTemplate
-          ? resolveTemplateArgs(story.inlineTemplate, args)
+          ? resolveTemplateArgs(story.inlineTemplate, args, { omitUnset })
           : componentSource(
               parsed?.meta.component ?? component.name,
               component.signature,

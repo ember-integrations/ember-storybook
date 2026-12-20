@@ -28,12 +28,15 @@ export const Loud: StoryObj = {
 export const Plain: StoryObj = {};
 
 export const WithLongName: StoryObj = { args: { name: 'Grace' } };
+
+export const Anonymous: StoryObj = { args: { name: undefined } };
 `.trim()
     });
 
     const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
 
     expect(result.docs.args).toEqual({ name: 'Ada', count: 2 });
+    expect(result.docs.argNames).toEqual(['name', 'count', 'onGreet']);
     expect(result.docs.description).toBe('Says hello.');
 
     const idOf = (name: string) => result.stories.find((story) => story.name === name)?.id ?? '';
@@ -41,13 +44,21 @@ export const WithLongName: StoryObj = { args: { name: 'Grace' } };
     expect(result.docs.stories[idOf('Loud')]).toEqual({
       // eslint-disable-next-line unicorn/no-null -- the story's own value
       args: { loud: true, tags: ['a', 'b'], size: -1, extra: null },
+      argNames: ['loud', 'tags', 'size', 'extra'],
       description: 'Shouts.'
     });
-    expect(result.docs.stories[idOf('Plain')]).toEqual({ args: {}, description: undefined });
-    expect(result.docs.stories[idOf('With Long Name')]).toEqual({
-      args: { name: 'Grace' },
+    expect(result.docs.stories[idOf('Plain')]).toEqual({
+      args: {},
+      argNames: [],
       description: undefined
     });
+    expect(result.docs.stories[idOf('With Long Name')]).toEqual({
+      args: { name: 'Grace' },
+      argNames: ['name'],
+      description: undefined
+    });
+    // A story can unset the meta's arg.
+    expect(result.docs.stories[idOf('Anonymous')].args).toStrictEqual({ name: undefined });
   });
 
   test('leaves out what a spread may have replaced', () => {
@@ -69,10 +80,134 @@ export const Literal: StoryObj = {
     });
 
     const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
-    const argsOf = (name: string) =>
-      result.docs.stories[result.stories.find((story) => story.name === name)?.id ?? ''].args;
+    const docsOf = (name: string) =>
+      result.docs.stories[result.stories.find((story) => story.name === name)?.id ?? ''];
 
-    expect(argsOf('Unknown')).toEqual({ loud: true });
-    expect(argsOf('Literal')).toEqual({ name: 'Grace' });
+    expect(docsOf('Unknown')).toMatchObject({ args: { loud: true }, argNames: undefined });
+    expect(docsOf('Literal')).toMatchObject({
+      args: { name: 'Grace' },
+      argNames: ['name', 'count']
+    });
+  });
+
+  test('gives stories the args they inherit through extend()', () => {
+    using fix = tempFixture({
+      'test.stories.gts': `
+import { fn } from 'storybook/test';
+import preview from '../.storybook/preview';
+import { Greeting } from './greeting.gts';
+const meta = preview.meta({ component: Greeting, title: 'Greetings', args: { name: 'Ada' } });
+const Hidden = meta.story({ args: { count: 3 } });
+export const Base = meta.story({ args: { count: 2, onGreet: fn() } });
+export const Renamed = Base.extend({ args: { name: 'Bob' } });
+export const Same = Renamed.extend({});
+export const FromHidden = Hidden.extend({ args: { name: 'Zoey' } });
+export const Spy = Base.extend({ args: { count: fn() } });
+const shared = { count: 9 };
+export const Shared = Base.extend({ args: { ...shared } });
+export const Wrapped = Base.extend({ ...shared }) as typeof Base;
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
+    const docs = (id: string) => {
+      const { args, argNames } = result.docs.stories[id] ?? {};
+
+      return { args, argNames };
+    };
+
+    expect(docs('greetings--renamed')).toEqual({
+      args: { count: 2, name: 'Bob' },
+      argNames: ['count', 'onGreet', 'name']
+    });
+    // Through a chain of extends.
+    expect(docs('greetings--same')).toEqual({
+      args: { count: 2, name: 'Bob' },
+      argNames: ['count', 'onGreet', 'name']
+    });
+    // A story without docs hides its args' names.
+    expect(docs('greetings--from-hidden')).toEqual({ args: { name: 'Zoey' }, argNames: undefined });
+    // Set again to a value it can't read, or maybe through a spread.
+    expect(docs('greetings--spy')).toEqual({ args: {}, argNames: ['count', 'onGreet'] });
+    expect(docs('greetings--shared')).toEqual({ args: {}, argNames: undefined });
+    expect(docs('greetings--wrapped')).toEqual({ args: {}, argNames: undefined });
+  });
+
+  test("doesn't name the args a spread story brings in", () => {
+    using fix = tempFixture({
+      'test.stories.gts': `
+import { Greeting } from './greeting.gts';
+export default { title: 'Greetings', component: Greeting };
+export const Base = { args: { count: 2 } };
+export const Copy = { ...Base };
+export const Own = { ...Base, args: { name: 'Bob' } };
+export const Satisfies = { ...Base } satisfies StoryObj;
+export const As = ({ ...Base }) as StoryObj;
+export const ArgsFirst = { args: { size: 'lg' }, ...Base };
+export const Quoted = { ...Base, 'args': { size: 'lg' } };
+export const First = { args: { name: 'Ada' } }, Second = { ...Base };
+const Listed = { args: { name: 'Bob' } };
+export { Listed };
+export const Alias = Base;
+export const Typed = { args: { name: 'Ada' } } satisfies StoryObj;
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
+    const docs = (id: string) => {
+      const { args, argNames } = result.docs.stories[id] ?? {};
+
+      return { args, argNames };
+    };
+
+    expect(docs('greetings--copy')).toEqual({ args: {}, argNames: undefined });
+    // Its own args replace the spread's.
+    expect(docs('greetings--own')).toEqual({ args: { name: 'Bob' }, argNames: ['name'] });
+    expect(docs('greetings--satisfies')).toEqual({ args: {}, argNames: undefined });
+    expect(docs('greetings--as')).toEqual({ args: {}, argNames: undefined });
+    // The spread's args replace its own.
+    expect(docs('greetings--args-first')).toEqual({ args: {}, argNames: undefined });
+    // csf-tools reads only an identifier `args` key.
+    expect(docs('greetings--quoted')).toEqual({ args: {}, argNames: undefined });
+    expect(docs('greetings--first')).toEqual({ args: { name: 'Ada' }, argNames: ['name'] });
+    expect(docs('greetings--second')).toEqual({ args: {}, argNames: undefined });
+    // Where it can't see the story's object.
+    expect(docs('greetings--listed')).toEqual({ args: {}, argNames: undefined });
+    expect(docs('greetings--alias')).toEqual({ args: {}, argNames: undefined });
+    expect(docs('greetings--typed')).toEqual({ args: { name: 'Ada' }, argNames: ['name'] });
+  });
+
+  test("doesn't name the meta's args where a spread may set them", () => {
+    using fix = tempFixture({
+      'spread.stories.gts': `
+import { Greeting } from './greeting.gts';
+const base = { args: { name: 'Ada' } };
+export default { ...base, title: 'Spread', component: Greeting };
+export const Plain = {};
+`.trim(),
+      'factory.stories.gts': `
+import preview from '../.storybook/preview';
+import { Greeting } from './greeting.gts';
+const base = { args: { name: 'Ada' } };
+const meta = preview.meta({ args: { count: 2 }, ...base, component: Greeting, title: 'Factory' });
+export const Plain = meta.story({});
+`.trim(),
+      'own.stories.gts': `
+import { Greeting } from './greeting.gts';
+const base = { args: { name: 'Ada' } };
+export default { ...base, title: 'Own', component: Greeting, args: { count: 2 } } satisfies Meta;
+export const Plain = {};
+`.trim()
+    });
+
+    const docsOf = (file: string) => {
+      const { args, argNames } = (parseStoryFile(path.join(fix.base, file)) as StoryFile).docs;
+
+      return { args, argNames };
+    };
+
+    expect(docsOf('spread.stories.gts')).toEqual({ args: {}, argNames: undefined });
+    expect(docsOf('factory.stories.gts')).toEqual({ args: {}, argNames: undefined });
+    expect(docsOf('own.stories.gts')).toEqual({ args: { count: 2 }, argNames: ['count'] });
   });
 });

@@ -188,7 +188,7 @@ describe('storyExamples', () => {
       ] as StoryFile['stories'],
       docs: {
         args: { label: 'Fruit' },
-        stories: { 'list--plain': { args: {}, description: 'Plain' } }
+        stories: { 'list--plain': { args: {}, argNames: [], description: 'Plain' } }
       }
     });
     const component = { name: 'List', signature: undefined };
@@ -214,6 +214,72 @@ describe('storyExamples', () => {
         snippet: '<List @label="Fruit" />'
       }
     ]);
+  });
+});
+
+describe('storyExamples and args a story sets', () => {
+  const template =
+    '<List @label={{args.label}} @onSelect={{args.onSelect}} @title={{args.title}} />';
+  const examples = (stories: StoryFile['docs']['stories']) =>
+    storyExamples(
+      storyFile({
+        stories: Object.keys(stories)
+          .filter((id) => id.endsWith('template'))
+          .map((id) => ({ id, inlineTemplate: template })) as StoryFile['stories'],
+        docs: { args: { label: 'Fruit' }, argNames: ['label', 'onSelect'], stories }
+      }),
+      { name: 'List', signature: undefined },
+      Object.keys(stories).map((id) => entry(id))
+    ).map((example) => example.snippet);
+
+  test('binds an arg set to a value it cannot read, over the meta’s', () => {
+    expect(
+      examples({
+        'list--template': { args: {}, argNames: [] },
+        'list--spy-template': { args: {}, argNames: ['label'] },
+        'list--plain': { args: {}, argNames: [] },
+        'list--spy': { args: {}, argNames: ['label'] }
+      })
+    ).toEqual([
+      '<List @label="Fruit" @onSelect={{@onSelect}} />',
+      '<List @label={{@label}} @onSelect={{@onSelect}} />',
+      '<List @label="Fruit" @onSelect={{@onSelect}} />',
+      '<List @label={{@label}} @onSelect={{@onSelect}} />'
+    ]);
+  });
+
+  test('drops the meta’s values where a spread hides what the story sets', () => {
+    expect(examples({ 'list--spread': { args: { title: 'Mine' } } })).toEqual([
+      '<List @label={{@label}} @onSelect={{@onSelect}} @title="Mine" />'
+    ]);
+  });
+
+  test('leaves out an arg the story unsets, and binds unset ones where a spread hides names', () => {
+    expect(
+      examples({
+        'list--unset-template': { args: { label: undefined }, argNames: ['label'] },
+        // eslint-disable-next-line unicorn/no-null -- an arg set to null
+        'list--null-template': { args: { label: null }, argNames: ['label'] },
+        'list--spread-template': { args: {} }
+      })
+    ).toEqual([
+      '<List @onSelect={{@onSelect}} />',
+      '<List @onSelect={{@onSelect}} />',
+      '<List @label={{@label}} @onSelect={{@onSelect}} @title={{@title}} />'
+    ]);
+  });
+
+  test('binds unset args where a spread hides the meta’s names', () => {
+    const parsed = storyFile({
+      stories: [{ id: 'list--template', inlineTemplate: template }] as StoryFile['stories'],
+      docs: { args: {}, stories: { 'list--template': { args: {}, argNames: [] } } }
+    });
+
+    expect(
+      storyExamples(parsed, { name: 'List', signature: undefined }, [entry('list--template')]).map(
+        (example) => example.snippet
+      )
+    ).toEqual(['<List @label={{@label}} @onSelect={{@onSelect}} @title={{@title}} />']);
   });
 });
 

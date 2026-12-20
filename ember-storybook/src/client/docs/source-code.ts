@@ -25,13 +25,20 @@ function writtenValue(value: unknown): string | undefined {
   return undefined;
 }
 
+// An arg without a value: an attribute or argument bound to it is left out.
+function isUnset(value: unknown): value is null | undefined {
+  return value === undefined || value === null;
+}
+
 export function toArgument(key: string, value: unknown, argTypes: ArgTypes): string | undefined {
+  if (isUnset(value)) return undefined;
+
   const written = writtenValue(value);
 
   if (written !== undefined) return `@${key}=${written}`;
 
-  // "Show code" leaves null out; anything else known stays a binding.
-  return value !== null && Object.hasOwn(argTypes, key) ? `@${key}={{@${key}}}` : undefined;
+  // A value it can't print, like a `fn()` spy, stays a binding if it's known.
+  return Object.hasOwn(argTypes, key) ? `@${key}={{@${key}}}` : undefined;
 }
 
 function generateBlockContent(blockInfo: BlockInfo): string {
@@ -133,7 +140,8 @@ type Context = 'text' | 'tag' | '"' | "'";
 // The context after the character at `index`.
 function contextAfter(context: Context, template: string, index: number): Context {
   if (context === 'text') {
-    return /^<\/?[\w:@]/.test(template.slice(index, index + 3)) ? 'tag' : 'text';
+    // A tag name starts with a letter, `@` or `:`, as in HTML and Glimmer.
+    return /^<\/?[a-z:@]/i.test(template.slice(index, index + 3)) ? 'tag' : 'text';
   }
 
   const char = template[index];
@@ -149,9 +157,15 @@ function contextAfter(context: Context, template: string, index: number): Contex
 
 /**
  * Fill a story template's `{{args.name}}` with the story's values: as an
- * attribute or argument value (`@name="Ada"`) or as text (`Hello, Ada`).
+ * attribute or argument value (`@name="Ada"`) or as text (`Hello, Ada`). A
+ * value it can't print stays `{{@name}}`. An attribute or argument bound to an
+ * arg without a value is left out, unless `omitUnset` is false.
  */
-export function resolveTemplateArgs(template: string, args: Args): string {
+export function resolveTemplateArgs(
+  template: string,
+  args: Args,
+  { omitUnset = true }: { omitUnset?: boolean } = {}
+): string {
   const arg = /\{\{args\.(\w+)\}\}/y;
   let context: Context = 'text';
   let output = '';
@@ -167,12 +181,26 @@ export function resolveTemplateArgs(template: string, args: Args): string {
         const [whole, key = ''] = match;
         const value = (args as Record<string, unknown>)[key];
 
-        // An `=` before it in a tag starts an attribute or argument value.
-        output =
-          context === 'tag' && /=\s*$/.test(output)
-            ? output.trimEnd() + (writtenValue(value) ?? `{{@${key}}}`)
-            : output + textValue(key, value);
         index += whole.length;
+
+        // An `=` before it in a tag starts an attribute or argument value.
+        if (context === 'tag' && /=\s*$/.test(output)) {
+          const name =
+            omitUnset && isUnset(value)
+              ? /(\s*)(?<=[\s"'}])[^\s"'<>/={}]+\s*=\s*$/.exec(output)
+              : undefined;
+
+          if (name) {
+            // Another attribute right after it needs the space before it.
+            const next = template[index] ?? '>';
+
+            output = output.slice(0, name.index) + (name[1] && !/[\s/>]/.test(next) ? ' ' : '');
+          } else {
+            output = output.trimEnd() + (writtenValue(value) ?? `{{@${key}}}`);
+          }
+        } else {
+          output += textValue(key, value);
+        }
       } else {
         const end = mustacheEnd(template, index);
 

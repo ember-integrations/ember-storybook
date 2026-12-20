@@ -141,8 +141,8 @@ describe('toArgument', () => {
     expect(toArgument('obj', { foo: 1 }, {})).toBeUndefined();
   });
 
-  test('returns @key={{@key}} for undefined values if key is in argTypes', () => {
-    expect(toArgument('user', undefined, { user: {} })).toBe('@user={{@user}}');
+  test('returns undefined for an unset arg, even one in argTypes', () => {
+    expect(toArgument('user', undefined, { user: {} })).toBeUndefined();
   });
 });
 
@@ -169,12 +169,12 @@ describe('resolveTemplateArgs', () => {
     expect(result).toBe('<Toggle @active={{true}} />');
   });
 
-  test('replaces unresolvable {{args.key}} with {{@key}}', () => {
+  test('leaves out an argument bound to an unset arg', () => {
     const result = resolveTemplateArgs('<Greeting @name={{args.name}} @title={{args.title}} />', {
       name: 'Alice'
     });
 
-    expect(result).toBe('<Greeting @name="Alice" @title={{@title}} />');
+    expect(result).toBe('<Greeting @name="Alice" />');
   });
 
   test('handles multiple occurrences of the same arg', () => {
