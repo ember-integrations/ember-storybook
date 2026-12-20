@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { componentSource, resolveTemplateArgs } from '../client/docs/source-code';
-import { resolveTsconfigBase, runTypeDoc } from './docgen/docgen';
+import { byAbsolutePath, runTypeDoc } from './docgen/docgen';
 import { parseStoryFile, type StoryFile } from './parser';
 import { Default } from './shared';
 
@@ -248,11 +248,8 @@ export async function buildComponentsManifest(entries: IndexEntry[]): Promise<Co
   }
 
   const componentFiles = new Set(storyFiles.values().map(componentFileOf).filter(Boolean));
-  // runTypeDoc keys files relative to the tsconfig's directory.
-  const base = resolveTsconfigBase() ?? process.cwd();
-  const extracted = await runTypeDoc(componentFiles.values().toArray() as string[]);
-  const signatures = new Map(
-    Object.entries(extracted).map(([file, sigs]) => [path.resolve(base, file), sigs])
+  const signatures = byAbsolutePath(
+    await runTypeDoc(componentFiles.values().toArray() as string[])
   );
   const components: Record<string, ComponentManifest> = {};
 
