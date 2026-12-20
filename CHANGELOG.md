@@ -1,5 +1,29 @@
 # Changelog
 
+## Release (2026-12-20)
+
+* ember-storybook 0.6.0 (minor)
+
+#### :rocket: Enhancement
+* `ember-storybook`
+  * [#122](https://github.com/ember-integrations/ember-storybook/pull/122) Support Storybook's docgen server ([@aklkv](https://github.com/aklkv))
+  * [#89](https://github.com/ember-integrations/ember-storybook/pull/89) Generate Storybook's components manifest for AI agents (MCP) ([@aklkv](https://github.com/aklkv))
+
+#### :bug: Bug Fix
+* `ember-storybook`
+  * [#131](https://github.com/ember-integrations/ember-storybook/pull/131) Fix inferred option values in control panel ([@tcjr](https://github.com/tcjr))
+  * [#135](https://github.com/ember-integrations/ember-storybook/pull/135) Pick the route-story backend on Ember 7.5 ([@aklkv](https://github.com/aklkv))
+  * [#88](https://github.com/ember-integrations/ember-storybook/pull/88) Look up a story's signature in its own component file ([@aklkv](https://github.com/aklkv))
+* Other
+  * [#117](https://github.com/ember-integrations/ember-storybook/pull/117) Read the params of a block typed by reference ([@aklkv](https://github.com/aklkv))
+
+#### :memo: Documentation
+* [#82](https://github.com/ember-integrations/ember-storybook/pull/82) Document large story suites and `preview.type` ([@aklkv](https://github.com/aklkv))
+
+#### Committers: 2
+- Alexey Kulakov ([@aklkv](https://github.com/aklkv))
+- Tom Carter ([@tcjr](https://github.com/tcjr))
+
 ## Release (2026-11-07)
 
 * ember-storybook 0.5.1 (patch)
