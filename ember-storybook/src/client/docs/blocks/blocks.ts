@@ -114,7 +114,8 @@ function displayTypeName(param: BlockParam, data: EmberMeta = {}): string {
 }
 
 function isBlockParam(param: BlockParam | HashBlockParam): param is BlockParam {
-  return Object.hasOwn(param, 'name') && Object.hasOwn(param, 'type');
+  // A yielded hash can have `name` and `type` keys too, holding block params.
+  return typeof param.name === 'string' && typeof param.type === 'string';
 }
 
 type MemberEntry = [name: string, param: BlockParam];
