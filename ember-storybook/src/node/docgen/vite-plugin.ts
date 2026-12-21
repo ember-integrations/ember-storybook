@@ -30,6 +30,10 @@ function isReferenced(state: SignaturesState, componentFile: string): boolean {
   return false;
 }
 
+function isExtracted(state: SignaturesState, componentFile: string): boolean {
+  return byAbsolutePath(state.signatures).has(path.resolve(componentFile));
+}
+
 function resolveComponentRef(storyFilePath: string): ComponentRef | undefined {
   const result = parseStoryFile(storyFilePath);
   const componentFile = componentFileOf(result);
@@ -129,7 +133,9 @@ export function signaturesContributor(api: ContributorAPI): Plugin {
   async function processComponentChange(componentFile: string) {
     const absFile = path.resolve(componentFile);
 
-    if (!isReferenced(state, absFile)) return;
+    // Also a file no story lists but whose signatures we hold, such as a
+    // subcomponent a story stopped listing: a story may list it again.
+    if (!isReferenced(state, absFile) && !isExtracted(state, absFile)) return;
 
     addSignatures(await runTypeDoc([absFile]));
     contributeState();

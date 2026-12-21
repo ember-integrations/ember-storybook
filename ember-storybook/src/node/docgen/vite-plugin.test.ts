@@ -150,6 +150,31 @@ describe('signaturesContributor', () => {
     expect(signatures[path.relative(base, file('b.gts'))].B).toBeDefined();
   });
 
+  test('refreshes a subcomponent a story stopped listing, for when one lists it again', async () => {
+    writeFileSync(storyFile, story(', subcomponents: { B }'), 'utf8');
+
+    const { watcher, contribute } = await started();
+
+    writeFileSync(storyFile, story(''), 'utf8');
+    watcher.emit('change', storyFile);
+    await settle();
+
+    element = 'HTMLSpanElement';
+    watcher.emit('change', file('b.gts'));
+    await settle();
+
+    writeFileSync(storyFile, story(', subcomponents: { B }'), 'utf8');
+    watcher.emit('change', storyFile);
+    await settle();
+
+    const [, signatures] = contribute.mock.lastCall as [
+      string,
+      Record<string, Record<string, ComponentSignature>>
+    ];
+
+    expect(signatures[path.relative(base, file('b.gts'))].B.element).toBe('HTMLSpanElement');
+  });
+
   test("adds a story's component without extracting it again", async () => {
     const { watcher, contribute } = await started();
 
