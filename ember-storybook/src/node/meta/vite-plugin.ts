@@ -43,7 +43,7 @@ function warnUnreadable(warned: Map<string, string>, file: string, unreadable: s
   if (problems) {
     warned.set(file, problems);
     console.warn(
-      `[ember-storybook] ${normalizeFilePath(file)}: can't read all of meta.subcomponents (${problems}), so those aren't documented. Use an object literal of imported components.`
+      `[ember-storybook] ${normalizeFilePath(file)}: can't read all of meta.subcomponents (${problems}), so those aren't documented. Write it as an object literal of imported components, after any spread in the meta.`
     );
   } else {
     warned.delete(file);

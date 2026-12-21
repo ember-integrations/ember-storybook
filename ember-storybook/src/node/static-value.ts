@@ -170,23 +170,28 @@ export function unwrap<T>(node: T): T {
 }
 
 /**
- * Whether a meta or story object may set args that csf-tools, which reads only
- * its own `args` key, misses: through a spread or a computed key after that
- * key, or a quoted one.
+ * Whether a meta or story object may set the property `key` where csf-tools,
+ * which reads only identifier keys, misses it: through a spread or a computed
+ * key after it, or a quoted one.
  */
-export function hidesArgs(node: unknown): boolean {
+export function hidesProperty(node: unknown, key: string): boolean {
   if (!isNode(node) || node.type !== 'ObjectExpression') return false;
 
   let hidden = false;
 
   for (const property of node.properties as Node[]) {
     if (property.type === 'SpreadElement' || property.computed) hidden = true;
-    else if (propertyKey(property) === 'args') {
+    else if (propertyKey(property) === key) {
       hidden = (property.key as Node).type !== 'Identifier';
     }
   }
 
   return hidden;
+}
+
+/** Whether a meta or story object may set args that csf-tools misses. */
+export function hidesArgs(node: unknown): boolean {
+  return hidesProperty(node, 'args');
 }
 
 function isMethodCall(node: Node, name: string): boolean {
