@@ -389,6 +389,27 @@ export class Direct extends Component<OwnSignature> {}
     expect(Object.keys(sigs['app/wrapped.gts'].Direct.args).sort()).toEqual(['onChange', 'own']);
   });
 
+  test("reads a signature that only reuses a base's type parameter name", async () => {
+    using fix = fixture({
+      'shadowed.gts': `
+import Component from '@glimmer/component';
+
+class Base<T> extends Component<{
+  Element: HTMLDivElement;
+  Args: { identity?: <T>(value: T) => T; flags?: { [T in 'a' | 'b']?: T } };
+}> {}
+
+export class Leaf extends Base<string> {}
+`.trim()
+    });
+
+    const sigs = await parseSignatures([path.join(fix.base, 'app', 'shadowed.gts')], {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+
+    expect(Object.keys(sigs['app/shadowed.gts'].Leaf.args).sort()).toEqual(['flags', 'identity']);
+  });
+
   test('rejects a class whose base extends a local Component lookalike', async () => {
     using fix = fixture({
       'fake-component.ts': `

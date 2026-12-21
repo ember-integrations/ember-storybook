@@ -577,14 +577,13 @@ function componentTypeArgument(
   seen.add(declaration);
 
   const parameters: readonly TS.TypeParameterDeclaration[] = declaration.typeParameters ?? [];
+  // By symbol, not name: a generic callback's or mapped type's own `T` isn't the class's.
   const parameterNamed = (node: TS.Node): TS.TypeParameterDeclaration | undefined => {
     if (!ts.isTypeReferenceNode(node) || node.typeArguments) return undefined;
 
-    const { typeName } = node;
+    const declarations = ctx.checker.getSymbolAtLocation(node.typeName)?.getDeclarations();
 
-    return ts.isIdentifier(typeName)
-      ? parameters.find((candidate) => candidate.name.text === typeName.text)
-      : undefined;
+    return parameters.find((candidate) => declarations?.includes(candidate));
   };
   const mentionsParameter = (node: TS.Node): boolean =>
     parameterNamed(node) !== undefined ||
