@@ -254,6 +254,81 @@ export function mergeArgs(
   };
 }
 
+const TYPE_WRAPPERS = new Set([
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSNonNullExpression',
+  'TSSatisfiesExpression',
+  'TSTypeAssertion'
+]);
+
+/** The expression inside `(…)`, `as`, `satisfies` and `!`. */
+function unwrapTypes(node: Node): Node {
+  return TYPE_WRAPPERS.has(node.type) ? unwrapTypes(node.expression as Node) : node;
+}
+
+export interface ListedComponents {
+  /**
+   * The identifier each name refers to: `{ Foo, 'Bar baz': Qux }`. A member
+   * (`List.Item`) is listed with no identifier, as there is no import to follow.
+   */
+  components: Record<string, string | undefined>;
+  /** What couldn't be read, as a phrase for a warning. */
+  unreadable: string[];
+}
+
+/** The components an object literal such as a meta's `subcomponents` lists. */
+export function listedComponents(node: unknown): ListedComponents {
+  const result: ListedComponents = { components: {}, unreadable: [] };
+
+  if (!isNode(node)) return result;
+
+  const object = unwrapTypes(node);
+
+  // `subcomponents: undefined` and `null` list nothing.
+  if (
+    object.type === 'NullLiteral' ||
+    (object.type === 'Identifier' && object.name === 'undefined')
+  ) {
+    return result;
+  }
+
+  if (object.type !== 'ObjectExpression') {
+    result.unreadable.push('not an object literal');
+
+    return result;
+  }
+
+  // In order, as `assignStatic` reads args: a spread or a computed key may
+  // replace any name before it, and anything else that isn't a component
+  // takes its own name out.
+  const components = new Map<string, string | undefined>();
+
+  for (const property of object.properties as Node[]) {
+    const key = property.type === 'SpreadElement' ? undefined : propertyKey(property);
+    const value =
+      property.type === 'ObjectProperty' ? unwrapTypes(property.value as Node) : undefined;
+
+    if (key === undefined) {
+      const what = property.type === 'SpreadElement' ? 'a spread' : 'a computed key';
+
+      result.unreadable.push(components.size > 0 ? `${what} and the names before it` : what);
+      components.clear();
+    } else if (value?.type === 'Identifier') {
+      components.set(key, value.name as string);
+    } else if (value?.type === 'MemberExpression' || value?.type === 'OptionalMemberExpression') {
+      components.set(key, undefined);
+    } else {
+      components.delete(key);
+      result.unreadable.push(`\`${key}\` (not a component name)`);
+    }
+  }
+
+  result.components = Object.fromEntries(components);
+
+  return result;
+}
+
 function staticPropertyNode(node: unknown, name: string): Node | undefined {
   if (!isNode(node) || node.type !== 'ObjectExpression') return undefined;
 

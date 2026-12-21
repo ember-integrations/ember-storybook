@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { describe, expect, test } from 'vitest';
 
 import { tempFixture } from './test-support';
@@ -6,7 +8,8 @@ import {
   apiDescription,
   buildComponentsManifest,
   describeComponent,
-  storyExamples
+  storyExamples,
+  subcomponentFilesOf
 } from './manifest';
 import { Default } from './shared';
 
@@ -105,6 +108,8 @@ function storyFile(fields: Partial<StoryFile>): StoryFile {
   return {
     meta: {},
     component: {},
+    subcomponents: {},
+    unreadableSubcomponents: [],
     stories: [],
     docs: { args: {}, stories: {} },
     ...fields
@@ -116,6 +121,20 @@ const imported = (component: StoryFile['component']) =>
 
 const entry = (id: string, fields: Partial<IndexEntry> = {}) =>
   ({ id, name: id, type: 'story', subtype: 'story', ...fields }) as IndexEntry;
+
+describe('subcomponentFilesOf', () => {
+  test('lists the files the meta’s subcomponents come from, as absolute paths', () => {
+    const parsed = storyFile({
+      subcomponents: {
+        NavLink: { file: './src/nav-link.gts', signatureName: 'NavLink' },
+        Select: { signatureName: 'Select' }
+      }
+    });
+
+    expect(subcomponentFilesOf(parsed)).toEqual([path.resolve('./src/nav-link.gts')]);
+    expect(subcomponentFilesOf(undefined)).toEqual([]);
+  });
+});
 
 describe('describeComponent', () => {
   test('names a default export after its declaration and imports it from its package', () => {

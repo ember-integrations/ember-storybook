@@ -97,7 +97,22 @@ Component signatures are turned into auto documentation and render these parts (
 - `Blocks` - your named blocks (eg. `<:header>`, `<:default>`), their block params and links to subcomponents they yield
 - `CSS Custom Properties` - to list how you can customize the styling
 - `Part` - to add custom styles to subelements
-- `Subcomponents` - components yielded by block params (same structure as the main component)
+- `Subcomponents` - components yielded by block params, and those listed in the meta's `subcomponents` (same structure as the main component)
+
+### Subcomponents
+
+Components your blocks yield are found for you. You can manually add more in the
+subcomponents config to have them documenented along your component.
+
+```ts
+import { List } from './list.gts';
+import { NavLink } from './nav-link.gts';
+
+export default {
+  component: List,
+  subcomponents: { NavLink },
+} satisfies Meta;
+```
 
 ## The Source Panel
 

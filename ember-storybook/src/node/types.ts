@@ -14,6 +14,8 @@ export type StoryFile = {
     file?: string;
     signatureName?: string;
     name?: string;
+    /** `meta.subcomponents`, by the name the meta gives each. */
+    subcomponents?: Record<string, { file?: string; signatureName?: string }>;
   };
   source?: Record<string, StorySource>;
 };

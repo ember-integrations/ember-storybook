@@ -153,6 +153,13 @@ export function componentFileOf(parsed: StoryFile | undefined): string | undefin
   return parsed?.component.file ? path.resolve(parsed.component.file) : undefined;
 }
 
+/** The absolute paths of the files the meta's `subcomponents` come from. */
+export function subcomponentFilesOf(parsed: StoryFile | undefined): string[] {
+  return Object.values(parsed?.subcomponents ?? {}).flatMap(({ file }) =>
+    file ? [path.resolve(file)] : []
+  );
+}
+
 /** A story file's component, as agents read it. */
 export interface ComponentDocs {
   name: string;

@@ -1,10 +1,16 @@
 import path from 'node:path';
 
 import { parseComponentFile, parseStoryFile } from '../parser';
-import { getStoryFiles, isComponentFile, isStoryFile, PROJECT_ROOT } from '../shared';
+import {
+  getStoryFiles,
+  isComponentFile,
+  isStoryFile,
+  normalizeFilePath,
+  PROJECT_ROOT
+} from '../shared';
 import { type ContributorAPI } from '../vite-plugin-orchestrator';
 
-import type { ComponentMap } from '../parser';
+import type { ComponentMap, StoryFile } from '../parser';
 import type { StaticMeta } from 'storybook/internal/csf-tools';
 import type { Plugin } from 'vite';
 
@@ -12,16 +18,52 @@ export interface ComponentMeta {
   file?: string;
   signatureName?: string;
   name?: string;
+  subcomponents?: Record<string, { file?: string; signatureName?: string }>;
 }
 
-function computeDataForStory(file: string): {
+function hasSubcomponents(storyResult: StoryFile): boolean {
+  return Object.keys(storyResult.subcomponents).length > 0;
+}
+
+// `meta.subcomponents`, left out when there are none.
+function subcomponentsOf(storyResult: StoryFile): Pick<ComponentMeta, 'subcomponents'> {
+  const entries = Object.entries(storyResult.subcomponents).map(
+    ([name, { file, signatureName }]) => [name, { file, signatureName }] as const
+  );
+
+  return entries.length > 0 ? { subcomponents: Object.fromEntries(entries) } : {};
+}
+
+// `warned` is what each story file last warned about, so a resync doesn't repeat it.
+function warnUnreadable(warned: Map<string, string>, file: string, unreadable: string[]) {
+  const problems = unreadable.join(', ');
+
+  if (warned.get(file) === problems) return;
+
+  if (problems) {
+    warned.set(file, problems);
+    console.warn(
+      `[ember-storybook] ${normalizeFilePath(file)}: can't read all of meta.subcomponents (${problems}), so those aren't documented. Use an object literal of imported components.`
+    );
+  } else {
+    warned.delete(file);
+  }
+}
+
+function computeDataForStory(
+  file: string,
+  warned: Map<string, string>
+): {
   meta: Record<string, StaticMeta>;
   component: Record<string, ComponentMeta>;
   componentMap: Record<string, ComponentMap>;
 } {
   const storyResult = parseStoryFile(file);
 
-  if (!storyResult?.meta.component) {
+  warnUnreadable(warned, file, storyResult?.unreadableSubcomponents ?? []);
+
+  // Subcomponents are documented with the component, or without one.
+  if (!storyResult || !(storyResult.meta.component || hasSubcomponents(storyResult))) {
     return { meta: {}, component: {}, componentMap: {} };
   }
 
@@ -34,7 +76,8 @@ function computeDataForStory(file: string): {
       [file]: {
         file: storyResult.component.file,
         signatureName: storyResult.component.signatureName,
-        name: storyResult.component.name
+        name: storyResult.component.name,
+        ...subcomponentsOf(storyResult)
       }
     },
     // The declaration map of the referenced component file. Contributed
@@ -49,6 +92,8 @@ export function metaContributor(api: ContributorAPI): Plugin {
   let fileComponent: Record<string, ComponentMeta> = {};
   let fileComponentMaps: Record<string, ComponentMap> = {};
 
+  const warned = new Map<string, string>();
+
   function recontribute() {
     // Story metas and component declaration maps share the `meta`
     // contribution (their keys never collide).
@@ -62,7 +107,7 @@ export function metaContributor(api: ContributorAPI): Plugin {
     let componentMaps: Record<string, ComponentMap> = {};
 
     for (const file of getStoryFiles()) {
-      const data = computeDataForStory(file);
+      const data = computeDataForStory(file, warned);
 
       meta = { ...meta, ...data.meta };
       component = { ...component, ...data.component };
@@ -75,15 +120,30 @@ export function metaContributor(api: ContributorAPI): Plugin {
     recontribute();
   }
 
+  // The stories that have the file as their component, or as one of their subcomponents.
   function storiesForComponent(compPath: string): string[] {
+    const file = normalizeFilePath(compPath);
+
     return Object.entries(fileComponent)
-      .filter(([, v]) => v.file === compPath)
+      .filter(([, v]) =>
+        [v, ...Object.values(v.subcomponents ?? {})].some((component) => component.file === file)
+      )
       .map(([k]) => k);
   }
 
-  function syncStory(storyPath: string) {
-    const data = computeDataForStory(storyPath);
+  // Drops what the story file documented.
+  function forget(storyPath: string) {
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+    delete fileMeta[storyPath];
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+    delete fileComponent[storyPath];
+  }
 
+  function syncStory(storyPath: string) {
+    const data = computeDataForStory(storyPath, warned);
+
+    // It may document less than before, or nothing.
+    forget(storyPath);
     fileMeta = { ...fileMeta, ...data.meta };
     fileComponent = { ...fileComponent, ...data.component };
     fileComponentMaps = { ...fileComponentMaps, ...data.componentMap };
@@ -124,10 +184,8 @@ export function metaContributor(api: ContributorAPI): Plugin {
           return;
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-        delete fileMeta[changedPath];
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-        delete fileComponent[changedPath];
+        forget(changedPath);
+        warned.delete(changedPath);
         recontribute();
       });
     }
