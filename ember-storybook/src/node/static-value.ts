@@ -299,23 +299,32 @@ export function listedComponents(node: unknown): ListedComponents {
     return result;
   }
 
+  // In order, as `assignStatic` reads args: a spread or a computed key may
+  // replace any name before it, and anything else that isn't a component
+  // takes its own name out.
+  const components = new Map<string, string | undefined>();
+
   for (const property of object.properties as Node[]) {
-    const key = property.type === 'ObjectProperty' ? propertyKey(property) : undefined;
+    const key = property.type === 'SpreadElement' ? undefined : propertyKey(property);
     const value =
       property.type === 'ObjectProperty' ? unwrapTypes(property.value as Node) : undefined;
 
-    if (property.type === 'SpreadElement') {
-      result.unreadable.push('a spread');
-    } else if (key === undefined || !value) {
-      result.unreadable.push('a computed key or a method');
-    } else if (value.type === 'Identifier') {
-      result.components[key] = value.name as string;
-    } else if (value.type === 'MemberExpression' || value.type === 'OptionalMemberExpression') {
-      result.components[key] = undefined;
+    if (key === undefined) {
+      const what = property.type === 'SpreadElement' ? 'a spread' : 'a computed key';
+
+      result.unreadable.push(components.size > 0 ? `${what} and the names before it` : what);
+      components.clear();
+    } else if (value?.type === 'Identifier') {
+      components.set(key, value.name as string);
+    } else if (value?.type === 'MemberExpression' || value?.type === 'OptionalMemberExpression') {
+      components.set(key, undefined);
     } else {
+      components.delete(key);
       result.unreadable.push(`\`${key}\` (not a component name)`);
     }
   }
+
+  result.components = Object.fromEntries(components);
 
   return result;
 }

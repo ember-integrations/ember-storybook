@@ -54,6 +54,7 @@ beforeEach(() => {
   writeFileSync(file('main.gts'), 'export const Main = <template>Main</template>;', 'utf8');
   writeFileSync(file('link.gts'), 'export const Link = <template>Link</template>;', 'utf8');
   writeFileSync(file('watch.stories.gts'), story('{ component: M, subcomponents: { L } }'), 'utf8');
+  writeFileSync(file('bare.stories.gts'), story('{ title: "Bare", subcomponents: { L } }'), 'utf8');
 });
 
 afterAll(() => fix[Symbol.dispose]());
@@ -90,6 +91,17 @@ describe('metaContributor', () => {
     watcher.emit('change', file('main.gts'));
 
     expect(components()[file('watch.stories.gts')].signatureName).toBe('M');
+  });
+
+  test('drops what a story no longer documents', async () => {
+    const { watcher, components } = await started();
+
+    expect(Object.keys(components())).toContain(file('bare.stories.gts'));
+
+    writeFileSync(file('bare.stories.gts'), story('{ title: "Bare" }'), 'utf8');
+    watcher.emit('change', file('bare.stories.gts'));
+
+    expect(Object.keys(components())).not.toContain(file('bare.stories.gts'));
   });
 
   test('warns once about subcomponents it cannot read', async () => {

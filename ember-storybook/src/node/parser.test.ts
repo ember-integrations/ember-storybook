@@ -675,7 +675,7 @@ import { Select } from 'some-addon';
 const local = <template>Local</template>;
 export default {
   component: List,
-  subcomponents: { Select, local, Item: List.Item, ...others, call: make(), [key]: List }
+  subcomponents: { ...others, call: make(), render() {}, Select, local, Item: List.Item }
 } satisfies Meta;
 `.trim()
     });
@@ -690,8 +690,28 @@ export default {
     expect(result.unreadableSubcomponents).toEqual([
       'a spread',
       '`call` (not a component name)',
-      'a computed key or a method'
+      '`render` (not a component name)'
     ]);
+  });
+
+  test.each([
+    ['{ Link: List, ...others, Item: List }', 'a spread and the names before it'],
+    ['{ Link: List, [key]: List, Item: List }', 'a computed key and the names before it'],
+    ['{ Link: List, Link: make(), Item: List }', '`Link` (not a component name)']
+  ])('leaves out what may have replaced a name: %s', (subcomponents, unreadable) => {
+    using fix = tempFixture({
+      'list.gts': `export const List = <template>List</template>;`,
+      'list.stories.gts': `
+import { List } from './list.gts';
+export default { component: List, subcomponents: ${subcomponents} } satisfies Meta;
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'list.stories.gts')) as StoryFile;
+
+    expect(Object.keys(result.subcomponents)).toEqual(['Item']);
+    expect(result.subcomponents.Item.signatureName).toBe('List');
+    expect(result.unreadableSubcomponents).toEqual([unreadable]);
   });
 
   test('reports a subcomponents value that is not an object literal', () => {

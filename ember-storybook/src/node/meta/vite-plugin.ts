@@ -131,9 +131,19 @@ export function metaContributor(api: ContributorAPI): Plugin {
       .map(([k]) => k);
   }
 
+  // Drops what the story file documented.
+  function forget(storyPath: string) {
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+    delete fileMeta[storyPath];
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+    delete fileComponent[storyPath];
+  }
+
   function syncStory(storyPath: string) {
     const data = computeDataForStory(storyPath, warned);
 
+    // It may document less than before, or nothing.
+    forget(storyPath);
     fileMeta = { ...fileMeta, ...data.meta };
     fileComponent = { ...fileComponent, ...data.component };
     fileComponentMaps = { ...fileComponentMaps, ...data.componentMap };
@@ -174,10 +184,7 @@ export function metaContributor(api: ContributorAPI): Plugin {
           return;
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-        delete fileMeta[changedPath];
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-        delete fileComponent[changedPath];
+        forget(changedPath);
         warned.delete(changedPath);
         recontribute();
       });
