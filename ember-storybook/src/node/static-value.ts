@@ -1,7 +1,8 @@
 /**
- * Read plain values (strings, numbers, booleans, null, and arrays and objects of
- * those) out of the Babel AST nodes Storybook's CSF parser keeps for meta and
- * story annotations. Anything computed, like a `fn()` spy, is not static.
+ * Read plain values (strings, numbers, booleans, null, undefined, and arrays and
+ * objects of those) out of the Babel AST nodes Storybook's CSF parser keeps for
+ * meta and story annotations. Anything computed, like a `fn()` spy or `void 0`,
+ * is not static.
  */
 
 interface Node {
@@ -35,9 +36,13 @@ function evaluate(node: Node): unknown {
     }
 
     case 'NullLiteral': {
-      // "Show code" leaves out null, where it binds an undefined arg.
       // eslint-disable-next-line unicorn/no-null -- the story's own value
       return null;
+    }
+
+    case 'Identifier': {
+      // A story can unset a meta's arg.
+      return node.name === 'undefined' ? undefined : NOT_STATIC;
     }
 
     case 'TemplateLiteral': {
@@ -114,6 +119,139 @@ export function staticProperties(node: unknown): Record<string, unknown> {
   return isNode(node) && node.type === 'ObjectExpression'
     ? Object.fromEntries(assignStatic(new Map(), node))
     : {};
+}
+
+/**
+ * The names of an object literal's properties, static or not: undefined when a
+ * spread or computed key hides some.
+ */
+export function propertyNames(node: unknown): string[] | undefined {
+  if (node === undefined) return [];
+  if (!isNode(node) || node.type !== 'ObjectExpression') return undefined;
+
+  const names = new Set<string>();
+
+  for (const property of node.properties as Node[]) {
+    const keys =
+      property.type === 'SpreadElement'
+        ? propertyNames(property.argument)
+        : [propertyKey(property)];
+
+    if (keys === undefined) return undefined;
+
+    for (const key of keys) {
+      if (key === undefined) return undefined;
+
+      names.add(key);
+    }
+  }
+
+  return [...names];
+}
+
+// The expression inside `satisfies`, `as`, `!` and parentheses.
+export function unwrap<T>(node: T): T {
+  let current: unknown = node;
+
+  while (
+    isNode(current) &&
+    [
+      'TSSatisfiesExpression',
+      'TSAsExpression',
+      'TSNonNullExpression',
+      'TSTypeAssertion',
+      'ParenthesizedExpression'
+    ].includes(current.type)
+  ) {
+    current = current.expression;
+  }
+
+  return current as T;
+}
+
+/**
+ * Whether a meta or story object may set args that csf-tools, which reads only
+ * its own `args` key, misses: through a spread or a computed key after that
+ * key, or a quoted one.
+ */
+export function hidesArgs(node: unknown): boolean {
+  if (!isNode(node) || node.type !== 'ObjectExpression') return false;
+
+  let hidden = false;
+
+  for (const property of node.properties as Node[]) {
+    if (property.type === 'SpreadElement' || property.computed) hidden = true;
+    else if (propertyKey(property) === 'args') {
+      hidden = (property.key as Node).type !== 'Identifier';
+    }
+  }
+
+  return hidden;
+}
+
+function isMethodCall(node: Node, name: string): boolean {
+  const callee = node.callee;
+
+  return (
+    isNode(callee) &&
+    callee.type === 'MemberExpression' &&
+    !callee.computed &&
+    isNode(callee.property) &&
+    callee.property.type === 'Identifier' &&
+    callee.property.name === name
+  );
+}
+
+/**
+ * Whether csf-tools reads every arg a story sets, from the story's declaration:
+ * not where it can't see the story's object (in `export { … }`, an alias of
+ * another story, or a story a function other than `story()` or `extend()`
+ * makes), or where the object hides some.
+ */
+export function readsAllArgs(declaration: unknown): boolean {
+  if (!isNode(declaration)) return false;
+  if (declaration.type === 'FunctionDeclaration') return true;
+
+  let node = declaration.type === 'VariableDeclarator' ? unwrap(declaration.init) : undefined;
+
+  if (isNode(node) && node.type === 'CallExpression') {
+    // CSF 2's `Template.bind({})` takes a `this`; the story's args are set
+    // after it (`Story.args = { … }`), where csf-tools reads them.
+    if (isMethodCall(node, 'bind')) return true;
+
+    // Only `meta.story({ … })` and `Base.extend({ … })` take the story's
+    // annotations; a story another function makes can set any args.
+    if (!isMethodCall(node, 'story') && !isMethodCall(node, 'extend')) return false;
+
+    const [annotations] = node.arguments as unknown[];
+
+    if (annotations === undefined) return true;
+
+    node = unwrap(annotations);
+  }
+
+  if (!isNode(node)) return false;
+  if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') return true;
+
+  return node.type === 'ObjectExpression' && !hidesArgs(node);
+}
+
+/**
+ * `base`'s args under the story's own, without those the story sets (`names`)
+ * to a value that isn't static. Where a spread hides the names, any of the
+ * base's could be set again, so only the story's own are left.
+ */
+export function mergeArgs(
+  base: Record<string, unknown>,
+  own: Record<string, unknown>,
+  names: string[] | undefined
+): Record<string, unknown> {
+  if (names === undefined) return own;
+
+  return {
+    ...Object.fromEntries(Object.entries(base).filter(([name]) => !names.includes(name))),
+    ...own
+  };
 }
 
 function staticPropertyNode(node: unknown, name: string): Node | undefined {

@@ -1,6 +1,6 @@
 // @ts-expect-error ember-source doesn't type its template compiler.
 import { _preprocess, precompile } from 'ember-source/ember-template-compiler/index.js';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { componentSource, generateBlockSourceCode, resolveTemplateArgs } from './source-code';
 
@@ -36,9 +36,49 @@ describe('resolveTemplateArgs', () => {
     ).toBe('<Button @kind="primary">Save (3)</Button>');
   });
 
-  test('leaves values it does not know as arguments', () => {
-    expect(resolveTemplateArgs('<p title={{args.title}}>{{args.body}}</p>', {})).toBe(
-      '<p title={{@title}}>{{@body}}</p>'
+  test('leaves out an attribute or argument bound to an unset arg, and binds unset text', () => {
+    expect(
+      resolveTemplateArgs(
+        '<TextInput\n  @labelText={{args.labelText}}\n  @size={{args.size}}\n  data-test.id={{args.testId}}\n  placeholder={{args.placeholder}} />{{args.hint}}',
+        // eslint-disable-next-line unicorn/no-null -- an arg set to null
+        { labelText: 'Label', placeholder: null }
+      )
+    ).toBe('<TextInput\n  @labelText="Label" />{{@hint}}');
+  });
+
+  test('binds a value it cannot print, and an unset arg unless told to leave it out', () => {
+    expect(
+      resolveTemplateArgs('<Button @onClick={{args.onClick}} @size={{args.size}} />', {
+        onClick: vi.fn()
+      })
+    ).toBe('<Button @onClick={{@onClick}} />');
+    expect(resolveTemplateArgs('<Button @size={{args.size}} />', {}, { omitUnset: false })).toBe(
+      '<Button @size={{@size}} />'
+    );
+  });
+
+  test('leaves out an unset binding right after a mustache or a quote, keeping attributes apart', () => {
+    expect(
+      resolveTemplateArgs('<Foo {{on "click" this.go}}@a={{args.a}} @b="1"@c={{args.c}} />', {})
+    ).toBe('<Foo {{on "click" this.go}} @b="1" />');
+    expect(resolveTemplateArgs('<Foo @a={{args.a}}@b={{args.b}} />', { b: 1 })).toBe(
+      '<Foo @b={{1}} />'
+    );
+  });
+
+  test('binds an unset arg it cannot find the name of', () => {
+    expect(resolveTemplateArgs('<Foo ={{args.a}} />', {})).toBe('<Foo ={{@a}} />');
+  });
+
+  test('keeps an unset arg in a quoted value, which is text', () => {
+    expect(resolveTemplateArgs('<Foo title="{{args.t}}" class="a {{args.c}}" />', {})).toBe(
+      '<Foo title="{{@t}}" class="a {{@c}}" />'
+    );
+  });
+
+  test("reads text that isn't a tag, like a digit after <, as text", () => {
+    expect(resolveTemplateArgs('<p>1 <2 and x={{args.x}}</p>', {})).toBe(
+      '<p>1 <2 and x={{@x}}</p>'
     );
   });
 });
@@ -83,6 +123,51 @@ describe('resolveTemplateArgs as text', () => {
     ).toBe(
       String.raw`<p title="Hi {{"Ada \"Lovelace\""}}">{{"<strong>Save</strong>"}} and close</p>`
     );
+  });
+});
+
+// A signature that takes the given args, as strings.
+function takingArgs(args: string[]): ComponentSignature {
+  return {
+    args: Object.fromEntries(
+      args.map((name) => [
+        name,
+        { type: { category: 'string', raw: 'string' }, required: false, description: '' }
+      ])
+    ),
+    blocks: {},
+    element: undefined,
+    style: { customProperties: {}, parts: {} }
+  };
+}
+
+describe('componentSource', () => {
+  test('passes only the args the component takes', () => {
+    expect(componentSource('Button', takingArgs(['label']), { label: 'Save', count: 3 }, {})).toBe(
+      '<Button @label="Save" />'
+    );
+  });
+
+  test('passes every arg without a signature, or with one that lists none', () => {
+    expect(componentSource('Button', undefined, { label: 'Save', count: 3 }, {})).toBe(
+      '<Button @label="Save" @count={{3}} />'
+    );
+    expect(componentSource('Button', takingArgs([]), { label: 'Save' }, {})).toBe(
+      '<Button @label="Save" />'
+    );
+  });
+
+  test('leaves out an unset arg', () => {
+    expect(
+      componentSource(
+        'Button',
+        takingArgs(['label', 'size']),
+        { label: 'Save', size: undefined },
+        {
+          size: {}
+        }
+      )
+    ).toBe('<Button @label="Save" />');
   });
 });
 

@@ -7,7 +7,15 @@ import { sanitize, storyNameFromExport } from 'storybook/internal/csf';
 import { loadCsf, type StaticMeta, type StaticStory } from 'storybook/internal/csf-tools';
 
 import { Default, type ExportedName, normalizeFilePath } from './shared';
-import { docsDescription, staticProperties } from './static-value';
+import {
+  docsDescription,
+  hidesArgs,
+  mergeArgs,
+  propertyNames,
+  readsAllArgs,
+  staticProperties,
+  unwrap
+} from './static-value';
 
 import type {
   AssignmentTargetProperty,
@@ -97,6 +105,8 @@ export interface StoryFile {
 
 export interface StaticDocs {
   args: Record<string, unknown>;
+  /** Every arg the annotations set, static or not; undefined when a spread hides some. */
+  argNames?: string[];
   description?: string;
 }
 
@@ -329,19 +339,25 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
     metaVariableName = csf._metaVariableName;
     metaRender = csf._metaAnnotations.render;
     storyAnnotations = csf._storyAnnotations;
+
+    const metaHidesArgs = hidesArgs(csf._metaNode);
+
     docs = {
-      args: staticProperties(csf._metaAnnotations.args),
+      args: metaHidesArgs ? {} : staticProperties(csf._metaAnnotations.args),
+      argNames: metaHidesArgs ? undefined : propertyNames(csf._metaAnnotations.args),
       description: docsDescription(csf._metaAnnotations.parameters, 'component'),
       // Keyed by export name: a story's `name` is its display name
       // (`WithLayer` -> "With Layer").
       stories: Object.fromEntries(
         Object.entries(csf._stories).map(([exportName, story]) => {
           const annotations = csf._storyAnnotations[exportName] ?? {};
+          const readsAll = readsAllArgs(csf._storyExports[exportName]);
 
           return [
             story.id,
             {
-              args: staticProperties(annotations.args),
+              args: readsAll ? staticProperties(annotations.args) : {},
+              argNames: readsAll ? propertyNames(annotations.args) : undefined,
               description: docsDescription(annotations.parameters, 'story')
             }
           ];
@@ -359,6 +375,11 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
   const storiesByExport = new Map<string, StaticStory & { inlineTemplate?: string }>();
   // `export const RTL = LTR.extend({ … })` → RTL → LTR
   const extendedStories = new Map<string, string>();
+  // Each exported declaration's story, which the templates inside it are for
+  const exportedDeclarators = new Map<
+    VariableDeclarator,
+    (StaticStory & { inlineTemplate?: string }) | undefined
+  >();
   // Inside the meta's declaration (`export default { … }` or the meta variable),
   // and inside its `render`
   let metaDepth = 0;
@@ -406,38 +427,35 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
 
     ExportNamedDeclaration(node) {
       if (node.declaration?.type !== 'VariableDeclaration') return;
-      if (node.declaration.declarations.length === 0) return;
 
-      const first = node.declaration.declarations[0];
+      for (const declarator of node.declaration.declarations) {
+        if (declarator.id.type !== 'Identifier') continue;
 
-      if (first.id.type !== 'Identifier') return;
+        const name = (declarator.id as { name: string }).name;
+        // Storybook builds the story id from the export name split into words
+        // (`WithLongName` -> `with-long-name`), not from the raw export name.
+        const suffix = `--${sanitize(storyNameFromExport(name))}`;
+        const story = stories.find(
+          (s) => (s.localName ?? s.name) === name || s.id.endsWith(suffix)
+        );
 
-      const name = (first.id as { name: string }).name;
-      // Storybook builds the story id from the export name split into words
-      // (`WithLongName` -> `with-long-name`), not from the raw export name.
-      const suffix = `--${sanitize(storyNameFromExport(name))}`;
-      const story = stories.find((s) => (s.localName ?? s.name) === name || s.id.endsWith(suffix));
+        if (story) storiesByExport.set(name, story);
 
-      if (story) storiesByExport.set(name, story);
+        const init = unwrap(declarator.init);
 
-      const init = first.init;
+        if (
+          init?.type === 'CallExpression' &&
+          init.callee.type === 'MemberExpression' &&
+          !init.callee.computed &&
+          init.callee.object.type === 'Identifier' &&
+          init.callee.property.type === 'Identifier' &&
+          init.callee.property.name === 'extend'
+        ) {
+          extendedStories.set(name, init.callee.object.name);
+        }
 
-      if (
-        init?.type === 'CallExpression' &&
-        init.callee.type === 'MemberExpression' &&
-        !init.callee.computed &&
-        init.callee.object.type === 'Identifier' &&
-        init.callee.property.type === 'Identifier' &&
-        init.callee.property.name === 'extend'
-      ) {
-        extendedStories.set(name, init.callee.object.name);
+        exportedDeclarators.set(declarator, story);
       }
-
-      exportStack.push(story);
-    },
-
-    'ExportNamedDeclaration:exit'() {
-      exportStack.pop();
     },
 
     ExportDefaultDeclaration() {
@@ -450,10 +468,12 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
 
     VariableDeclarator(node) {
       if (isMetaDeclarator(node)) metaDepth++;
+      if (exportedDeclarators.has(node)) exportStack.push(exportedDeclarators.get(node));
     },
 
     'VariableDeclarator:exit'(node) {
       if (isMetaDeclarator(node)) metaDepth--;
+      if (exportedDeclarators.has(node)) exportStack.pop();
     },
 
     Property(node) {
@@ -532,6 +552,37 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
 
   for (const [name, story] of storiesByExport) {
     story.inlineTemplate ??= inheritedTemplate(name, new Set([name]));
+  }
+
+  // A story's args include those it inherits through `extend()`. Their names
+  // are unknown where a spread, or a story without docs, hides some.
+  const inheritedArgs = (name: string, seen: Set<string>): StaticDocs => {
+    const id = storiesByExport.get(name)?.id;
+
+    if (id === undefined || !Object.hasOwn(docs.stories, id)) return { args: {} };
+
+    const own = docs.stories[id];
+    const base = extendedStories.get(name);
+
+    if (!base || seen.has(base)) return { args: own.args, argNames: own.argNames };
+
+    const inherited = inheritedArgs(base, seen.add(base));
+
+    return {
+      args: mergeArgs(inherited.args, own.args, own.argNames),
+      argNames:
+        inherited.argNames && own.argNames
+          ? [...new Set([...inherited.argNames, ...own.argNames])]
+          : undefined
+    };
+  };
+
+  const storyArgs = [...storiesByExport]
+    .filter(([, story]) => Object.hasOwn(docs.stories, story.id))
+    .map(([name, story]) => [story.id, inheritedArgs(name, new Set([name]))] as const);
+
+  for (const [id, { args, argNames }] of storyArgs) {
+    Object.assign(docs.stories[id], { args, argNames });
   }
 
   // ── 3. Resolve component ──
