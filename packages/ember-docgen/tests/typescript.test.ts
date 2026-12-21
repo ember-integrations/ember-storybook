@@ -1224,6 +1224,49 @@ export const Option = {} as unknown as TOC<{
         }
       });
     });
+
+    test('unfolds an args interface another component exports', async () => {
+      using fix = fixture({
+        'badge.gts': `
+import type { TOC } from '@ember/component/template-only';
+
+export interface BadgeArgs {
+  /** Text of the badge */
+  label: string;
+  skin?: 'neutral' | 'success' | 'danger';
+}
+
+export const Badge = {} as unknown as TOC<{ Args: BadgeArgs }>;
+`.trim(),
+        'menu-item.gts': `
+import type { TOC } from '@ember/component/template-only';
+import type { BadgeArgs } from './badge.gts';
+
+export const MenuItem = {} as unknown as TOC<{
+  Args: { title: string; prefixBadge?: BadgeArgs };
+}>;
+`.trim()
+      });
+
+      const sigs = await parseSignatures(
+        [path.join(fix.base, 'app/badge.gts'), path.join(fix.base, 'app/menu-item.gts')],
+        { tsconfigFile: path.join(fix.base, 'tsconfig.json') }
+      );
+      const badgeArgs = sigs['app/badge.gts'].Badge.args;
+
+      expect(Object.keys(badgeArgs)).toEqual(['label', 'skin']);
+      expect(sigs['app/menu-item.gts'].MenuItem.args.prefixBadge).toMatchObject({
+        required: false,
+        type: {
+          category: 'object',
+          raw: 'BadgeArgs',
+          properties: {
+            label: { type: badgeArgs.label.type, required: true, description: 'Text of the badge' },
+            skin: { type: badgeArgs.skin.type, required: false }
+          }
+        }
+      });
+    });
   });
 });
 
