@@ -1,7 +1,7 @@
 import { prepareMeta, prepareStory } from 'storybook/preview-api';
 import { describe, expect, test, vi } from 'vitest';
 
-import { argTypesEnhancers } from './annotations';
+import { argTypesEnhancers, parameters } from './annotations';
 
 import type {
   NormalizedComponentAnnotations,
@@ -67,5 +67,19 @@ describe('argTypesEnhancers', () => {
     const { meta } = prepare(argTypesEnhancers, { argTypes: { name: { control: 'text' } } });
 
     expect(meta.argTypes).toMatchObject({ name: { control: 'text' } });
+  });
+
+  test('give the blocks an extractor so a surviving frozen subcomponent renders empty, not crashing', () => {
+    // What Controls and ArgTypes do per tab: throw without `extractArgTypes`, else use its
+    // result as rows. With a frozen map the tab survives the in-place delete, so Ember's
+    // no-op extractor keeps it empty instead of throwing "Args unsupported" (a built
+    // `import * as`, which Storybook freezes, is the case that reaches here).
+    const extractArgTypes = (parameters as { docs: Record<string, unknown> }).docs
+      .extractArgTypes as (component: unknown) => unknown;
+
+    const rows = extractArgTypes(Object.freeze({ NavLink }));
+
+    expect(rows).toBeUndefined();
+    expect(() => extractArgTypes(NavLink)).not.toThrow();
   });
 });
