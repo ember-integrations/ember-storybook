@@ -714,6 +714,53 @@ export default { component: List, subcomponents: ${subcomponents} } satisfies Me
     expect(result.unreadableSubcomponents).toEqual([unreadable]);
   });
 
+  test.each([
+    [
+      '{ component: List, subcomponents: { Item: List }, ...extra }',
+      ['a spread or key after it in the meta, which may replace it'],
+      []
+    ],
+    [
+      '{ component: List, subcomponents: { Item: List }, [key]: {} }',
+      ['a spread or key after it in the meta, which may replace it'],
+      []
+    ],
+    [
+      "{ component: List, subcomponents: { Item: List }, 'subcomponents': {} }",
+      ['a spread or key after it in the meta, which may replace it'],
+      []
+    ],
+    ['{ ...extra, component: List, subcomponents: { Item: List } }', [], ['Item']]
+  ])(
+    'leaves out what the meta may replace after `subcomponents`: %s',
+    (meta, unreadable, names) => {
+      using fix = tempFixture({
+        'list.gts': `export const List = <template>List</template>;`,
+        'list.stories.gts': `
+import { List } from './list.gts';
+const extra = {};
+const key = 'subcomponents';
+export default ${meta} satisfies Meta;
+`.trim(),
+        'factory.stories.gts': `
+import preview from '../.storybook/preview';
+import { List } from './list.gts';
+const extra = {};
+const key = 'subcomponents';
+const meta = preview.meta(${meta});
+export const Plain = meta.story({});
+`.trim()
+      });
+
+      for (const file of ['list.stories.gts', 'factory.stories.gts']) {
+        const result = parseStoryFile(path.join(fix.base, file)) as StoryFile;
+
+        expect(Object.keys(result.subcomponents)).toEqual(names);
+        expect(result.unreadableSubcomponents).toEqual(unreadable);
+      }
+    }
+  );
+
   test('reports a subcomponents value that is not an object literal', () => {
     using fix = tempFixture({
       'list.gts': `export const List = <template>List</template>;`,

@@ -10,6 +10,7 @@ import { Default, type ExportedName, normalizeFilePath } from './shared';
 import {
   docsDescription,
   hidesArgs,
+  hidesProperty,
   type ListedComponents,
   listedComponents,
   mergeArgs,
@@ -377,6 +378,16 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
     metaVariableName = csf._metaVariableName;
     metaRender = csf._metaAnnotations.render;
     metaSubcomponents = listedComponents(csf._metaAnnotations.subcomponents);
+
+    // A spread, a computed key or a quoted `'subcomponents'` after it may
+    // replace all of it.
+    if ('subcomponents' in csf._metaAnnotations && hidesProperty(csf._metaNode, 'subcomponents')) {
+      metaSubcomponents = {
+        components: {},
+        unreadable: ['a spread or key after it in the meta, which may replace it']
+      };
+    }
+
     storyAnnotations = csf._storyAnnotations;
 
     const metaHidesArgs = hidesArgs(csf._metaNode);

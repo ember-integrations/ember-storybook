@@ -102,7 +102,7 @@ Component signatures are turned into auto documentation and render these parts (
 ### Subcomponents
 
 Components your blocks yield are found for you. You can manually add more in the
-subcomponents config to have them documenented along your component.
+subcomponents config to have them documented alongside your component.
 
 ```ts
 import { List } from './list.gts';
