@@ -52,10 +52,10 @@ export function emberStoryDocsProvider(
   next: StoryDocsProvider,
   entriesOf: (storyPath: string) => Promise<IndexEntry[]>
 ): StoryDocsProvider {
-  return async (input) => {
+  const extract: StoryDocsProvider['extract'] = async (input) => {
     const storyPath = emberStoryFileOf(input.entry);
 
-    if (!storyPath) return next(input);
+    if (!storyPath) return next.extract(input);
 
     const id = getComponentIdFromEntry(input.entry);
     const parsed = parseStoryFile(path.resolve(storyPath));
@@ -77,4 +77,6 @@ export function emberStoryDocsProvider(
       stories: Object.fromEntries(examples.map((example) => [example.id, example]))
     };
   };
+
+  return { ...next, extract };
 }

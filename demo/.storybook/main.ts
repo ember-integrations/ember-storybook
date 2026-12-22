@@ -16,7 +16,7 @@ const config: StorybookConfig = {
   // with the docgen server (`DOCGEN=server`), and compares what agents get.
   features: {
     componentsManifest: process.env.DOCGEN === 'manifest' || process.env.DOCGEN === 'server',
-    experimentalDocgenServer: process.env.DOCGEN === 'server'
+    docgenServer: process.env.DOCGEN === 'server'
   },
 
   core: {
