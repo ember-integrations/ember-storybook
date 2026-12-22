@@ -40,6 +40,7 @@ const BOUND_ARGS_WRAPPER = 'WithBoundArgs';
 const COMPONENT_WRAPPER_NAMES = new Set(['ComponentLike', 'TOC', 'TemplateOnlyComponent', 'Invokable']);
 
 interface ExtractContext {
+  program: TS.Program;
   checker: TS.TypeChecker;
   /** tsconfig directory — anchor for relative output paths */
   base: string;
@@ -412,13 +413,16 @@ function isStructuralObject(type: TS.Type): boolean {
   );
 }
 
-/** Declared only in TypeScript's own lib files (`Date`, `HTMLElement`, …): not worth unfolding. */
-function isDefaultLibType(type: TS.Type): boolean {
+/**
+ * Declared in TypeScript's own lib files (`Date`, `HTMLElement`, …): not worth unfolding. A
+ * dependency may add to one, as flatpickr adds to `HTMLElement`, so one declaration there is
+ * enough. TypeScript 6's lib files no longer say `no-default-lib`, so ask the program.
+ */
+function isDefaultLibType(type: TS.Type, ctx: ExtractContext): boolean {
   const declarations = (type.aliasSymbol ?? type.getSymbol())?.declarations ?? [];
 
-  return (
-    declarations.length > 0 &&
-    declarations.every((declaration) => declaration.getSourceFile().hasNoDefaultLib)
+  return declarations.some((declaration) =>
+    ctx.program.isSourceFileDefaultLibrary(declaration.getSourceFile())
   );
 }
 
@@ -478,7 +482,7 @@ function buildArgTypeInfo(input: TS.Type, ctx: ExtractContext, depth = 0): ArgTy
     };
   }
 
-  if (depth < 3 && isStructuralObject(type) && !isDefaultLibType(type)) {
+  if (depth < 3 && isStructuralObject(type) && !isDefaultLibType(type, ctx)) {
     const properties: Record<string, ArgInfo> = {};
 
     for (const prop of ctx.checker.getPropertiesOfType(type)) {
@@ -1412,6 +1416,7 @@ function extractSignatures(
   const anchor = program.getSourceFile(files[0] && rootName(files[0]))?.fileName
     ?? path.resolve(base, files[0]);
   const ctx: ExtractContext = {
+    program,
     checker,
     base,
     knownModules: resolveKnownModules(program, anchor)
