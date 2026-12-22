@@ -39,9 +39,6 @@ const BOUND_ARGS_WRAPPER = 'WithBoundArgs';
 /** Component wrappers whose type argument may reference a component (`typeof X`). */
 const COMPONENT_WRAPPER_NAMES = new Set(['ComponentLike', 'TOC', 'TemplateOnlyComponent', 'Invokable']);
 
-/** TypeScript lib globals — ambient, matched by name (no import exists). */
-const LIB_WRAPPERS = new Set(['Omit', 'Pick']);
-
 interface ExtractContext {
   checker: TS.TypeChecker;
   /** tsconfig directory — anchor for relative output paths */
@@ -77,6 +74,10 @@ function readCompilerOptions(
   return ts.getParsedCommandLineOfConfigFile(file, {}, ts.sys as never);
 }
 
+function rootName(file: string): string {
+  return isEmberTemplate(file) ? `${file}.ts` : file;
+}
+
 function createProgram(files: string[], opts?: DocgenOptions) {
   const commandLine = readCompilerOptions(opts);
 
@@ -85,9 +86,78 @@ function createProgram(files: string[], opts?: DocgenOptions) {
   const options = commandLine.options;
   const host = createDocgenHost(ts.createCompilerHost(options, /* setParentNodes */ true), ts);
 
-  const rootNames = files.map((file) => (isEmberTemplate(file) ? `${file}.ts` : file));
+  return ts.createProgram({ rootNames: files.map(rootName), options, host });
+}
 
-  return ts.createProgram({ rootNames, options, host });
+type SourceFileCache = Map<string, { modified: number; sourceFile: TS.SourceFile }>;
+
+/**
+ * Hands out the same parsed source file until the file on disk changes, so the
+ * next program skips parsing and binding it. A file the host can't read or
+ * preprocess (deleted, or a template that doesn't parse) counts as missing
+ * rather than failing the whole program.
+ */
+function createCachingHost(host: TS.CompilerHost, cache: SourceFileCache): TS.CompilerHost {
+  const getSourceFile: TS.CompilerHost['getSourceFile'] = (fileName, ...rest) => {
+    const modified = ts.sys.getModifiedTime?.(normalizeReflectionPath(fileName))?.getTime() ?? 0;
+    const cached = cache.get(fileName);
+
+    if (cached?.modified === modified) return cached.sourceFile;
+
+    cache.delete(fileName);
+
+    try {
+      const sourceFile = host.getSourceFile(fileName, ...rest);
+
+      if (sourceFile) cache.set(fileName, { modified, sourceFile });
+
+      return sourceFile;
+    } catch {
+      return undefined;
+    }
+  };
+
+  // The docgen host is a Proxy that adds members on access, which a spread would drop.
+  return new Proxy(host, {
+    get: (target, prop, receiver) =>
+      prop === 'getSourceFile' ? getSourceFile : Reflect.get(target, prop, receiver)
+  });
+}
+
+export interface DocgenSession {
+  /** `parseSignatures` for these files, reusing the files earlier calls parsed. */
+  parseSignatures(files: string[]): ComponentSignatureMap;
+}
+
+/**
+ * For callers that ask for a few files at a time, such as a docgen server
+ * extracting one component per request. Each call builds a program over the
+ * files asked for, reusing the parsed and bound files of earlier calls that
+ * haven't changed since; module resolution and type checking run again.
+ */
+export function createDocgenSession(opts?: DocgenOptions): DocgenSession | undefined {
+  const tsconfig = resolveTsconfigFile(opts);
+  const commandLine = readCompilerOptions(opts);
+
+  if (!tsconfig || !commandLine) return undefined;
+
+  const { options } = commandLine;
+  const cache: SourceFileCache = new Map();
+
+  return {
+    parseSignatures(files) {
+      if (files.length === 0) return {};
+
+      // A new host each time: the Ember host keeps a template's content for its lifetime.
+      const host = createCachingHost(
+        createDocgenHost(ts.createCompilerHost(options, /* setParentNodes */ true), ts),
+        cache
+      );
+      const program = ts.createProgram({ rootNames: files.map(rootName), options, host });
+
+      return extractSignatures(program, files, path.dirname(tsconfig));
+    }
+  };
 }
 
 // ── Origin tracing ─────────────────────────────────────────────
@@ -134,8 +204,8 @@ function resolveKnownModules(
 
   const withAmbientFallback =
     (specifier: string) =>
-    (resolved: string | undefined): string | undefined =>
-      resolved ?? resolveAmbient(specifier);
+      (resolved: string | undefined): string | undefined =>
+        resolved ?? resolveAmbient(specifier);
 
   return {
     templateOnly: withAmbientFallback(TEMPLATE_ONLY_MODULE)(resolve(TEMPLATE_ONLY_MODULE)),
@@ -149,7 +219,7 @@ function canonicalSymbol(symbol: TS.Symbol | undefined, checker: TS.TypeChecker)
   let current = symbol;
   const visited = new Set<TS.Symbol>();
 
-  for (;;) {
+  for (; ;) {
     if (!current || visited.has(current)) return current;
 
     visited.add(current);
@@ -330,6 +400,28 @@ const STRUCTURAL_OBJECT_FLAGS =
   ts.ObjectFlags.Mapped |
   ts.ObjectFlags.Reference;
 
+/** An object type, or an intersection of object types (`Button & { tooltip?: … }`). */
+function isStructuralObject(type: TS.Type): boolean {
+  if ((type.flags & ts.TypeFlags.Intersection) !== 0) {
+    return (type as TS.IntersectionType).types.every((member) => isStructuralObject(member));
+  }
+
+  return (
+    (type.flags & ts.TypeFlags.Object) !== 0 &&
+    ((type as TS.ObjectType).objectFlags & STRUCTURAL_OBJECT_FLAGS) !== 0
+  );
+}
+
+/** Declared only in TypeScript's own lib files (`Date`, `HTMLElement`, …): not worth unfolding. */
+function isDefaultLibType(type: TS.Type): boolean {
+  const declarations = (type.aliasSymbol ?? type.getSymbol())?.declarations ?? [];
+
+  return (
+    declarations.length > 0 &&
+    declarations.every((declaration) => declaration.getSourceFile().hasNoDefaultLib)
+  );
+}
+
 function buildArgTypeInfo(input: TS.Type, ctx: ExtractContext, depth = 0): ArgTypeInfo {
   // Optional members carry `| undefined` — classify the underlying type
   let type = input;
@@ -386,25 +478,16 @@ function buildArgTypeInfo(input: TS.Type, ctx: ExtractContext, depth = 0): ArgTy
     };
   }
 
-  if (
-    depth < 3 &&
-    (type.flags & ts.TypeFlags.Object) !== 0 &&
-    ((type as TS.ObjectType).objectFlags & STRUCTURAL_OBJECT_FLAGS) !== 0
-  ) {
-    const properties: Record<string, ArgTypeInfo> = {};
+  if (depth < 3 && isStructuralObject(type) && !isDefaultLibType(type)) {
+    const properties: Record<string, ArgInfo> = {};
 
     for (const prop of ctx.checker.getPropertiesOfType(type)) {
       if ((prop.flags & ts.SymbolFlags.Method) !== 0) continue;
+      if (!prop.declarations?.[0]) continue;
 
-      const declaration = prop.declarations?.[0];
-
-      if (!declaration) continue;
-
-      properties[prop.name] = buildArgTypeInfo(
-        ctx.checker.getTypeOfSymbolAtLocation(prop, declaration),
-        ctx,
-        depth + 1
-      );
+      // Built like a top-level arg, so the property keeps its optionality, description and default.
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define -- hoisted
+      properties[prop.name] = buildArgInfo(prop, ctx, depth + 1);
     }
 
     if (Object.keys(properties).length > 0) {
@@ -422,11 +505,11 @@ function symbolType(symbol: TS.Symbol, ctx: ExtractContext): TS.Type | undefined
   return ctx.checker.getTypeOfSymbolAtLocation(symbol, location);
 }
 
-function buildArgInfo(prop: TS.Symbol, ctx: ExtractContext): ArgInfo {
+function buildArgInfo(prop: TS.Symbol, ctx: ExtractContext, depth = 0): ArgInfo {
   const type = symbolType(prop, ctx);
 
   return {
-    type: type ? buildArgTypeInfo(type, ctx) : { category: 'other', raw: 'unknown' },
+    type: type ? buildArgTypeInfo(type, ctx, depth) : { category: 'other', raw: 'unknown' },
     required: (prop.flags & ts.SymbolFlags.Optional) === 0,
     description: symbolDescription(prop, ctx),
     defaultValue: symbolDefaultValue(prop)
@@ -474,24 +557,95 @@ function exportNameForDeclaration(
   return undefined;
 }
 
-/** Whether a declaration is a component: class extends `Component<S>`, or a
- * variable annotated with a signature wrapper (`TOC<S>`, `ComponentLike<S>`, …). */
-function isComponentLikeDeclaration(declaration: TS.Declaration, ctx: ExtractContext): boolean {
-  if (ts.isClassDeclaration(declaration)) {
-    for (const clause of declaration.heritageClauses ?? []) {
-      if (clause.token !== ts.SyntaxKind.ExtendsKeyword) continue;
+/** The class a heritage clause names, when it's declared as a class (in source or a `.d.ts`). */
+function baseClassDeclaration(
+  expression: TS.Expression,
+  ctx: ExtractContext
+): TS.ClassDeclaration | undefined {
+  return canonicalSymbol(ctx.checker.getSymbolAtLocation(expression), ctx.checker)
+    ?.getDeclarations()
+    ?.find(ts.isClassDeclaration);
+}
 
-      for (const heritageType of clause.types) {
-        if (
-          originFamily(ctx.checker.getSymbolAtLocation(heritageType.expression), ctx) ===
-          'component'
-        ) {
-          return true;
-        }
-      }
+/**
+ * The type argument a class passes to `Component<S>`, directly or through base
+ * classes (`class Tabs extends TabsBase<TabsSignature>`, where `TabsBase<S>`
+ * extends `Component<S>`): `null` when it extends `Component` without one, or
+ * with one this can't work out, and `undefined` when it doesn't extend
+ * `Component`. In a base class, its own type parameter stands for what the
+ * subclass passes for it, or else its default. The checker's public API can't
+ * put a type in for a parameter inside a larger type (`Component<S & Extra>`,
+ * `Component<{ Args: A }>`, a default that names another parameter), so those
+ * give `null` rather than the parameter's constraint.
+ */
+function componentTypeArgument(
+  declaration: TS.ClassDeclaration,
+  ctx: ExtractContext,
+  typeArguments?: readonly (TS.Type | null)[],
+  seen = new Set<TS.ClassDeclaration>()
+): TS.Type | null | undefined {
+  seen.add(declaration);
+
+  const parameters: readonly TS.TypeParameterDeclaration[] = declaration.typeParameters ?? [];
+  // By symbol, not name: a generic callback's or mapped type's own `T` isn't the class's.
+  const parameterNamed = (node: TS.Node): TS.TypeParameterDeclaration | undefined => {
+    if (!ts.isTypeReferenceNode(node) || node.typeArguments) return undefined;
+
+    const declarations = ctx.checker.getSymbolAtLocation(node.typeName)?.getDeclarations();
+
+    return parameters.find((candidate) => declarations?.includes(candidate));
+  };
+  const mentionsParameter = (node: TS.Node): boolean =>
+    parameterNamed(node) !== undefined ||
+    ts.forEachChild(node, (child) => mentionsParameter(child) || undefined) === true;
+  // The type a node stands for here, or `null` where it can't be worked out.
+  const typeOf = (node: TS.TypeNode): TS.Type | null => {
+    if (!typeArguments) return ctx.checker.getTypeAtLocation(node);
+
+    const parameter = parameterNamed(node);
+
+    if (parameter) {
+      const given = typeArguments[parameters.indexOf(parameter)];
+
+      if (given !== undefined) return given;
+      if (!parameter.default || mentionsParameter(parameter.default)) return null;
+
+      return ctx.checker.getTypeAtLocation(parameter.default);
     }
 
-    return false;
+    return mentionsParameter(node) ? null : ctx.checker.getTypeAtLocation(node);
+  };
+
+  for (const clause of declaration.heritageClauses ?? []) {
+    if (clause.token !== ts.SyntaxKind.ExtendsKeyword) continue;
+
+    for (const heritageType of clause.types) {
+      const args = heritageType.typeArguments ?? [];
+
+      if (
+        originFamily(ctx.checker.getSymbolAtLocation(heritageType.expression), ctx) ===
+        'component'
+      ) {
+        return args[0] ? typeOf(args[0]) : null;
+      }
+
+      const base = baseClassDeclaration(heritageType.expression, ctx);
+
+      if (base && !seen.has(base)) {
+        return componentTypeArgument(base, ctx, args.map(typeOf), seen);
+      }
+    }
+  }
+
+  return undefined;
+}
+
+/** Whether a declaration is a component: class extends `Component<S>`, itself
+ * or through its base classes, or a variable annotated with a signature
+ * wrapper (`TOC<S>`, `ComponentLike<S>`, …). */
+function isComponentLikeDeclaration(declaration: TS.Declaration, ctx: ExtractContext): boolean {
+  if (ts.isClassDeclaration(declaration)) {
+    return componentTypeArgument(declaration, ctx) !== undefined;
   }
 
   if (ts.isVariableDeclaration(declaration)) {
@@ -1095,24 +1249,12 @@ function signatureTypeOfExport(
   }
 
   for (const declaration of symbol.getDeclarations() ?? []) {
-    // Class extending `Component<Signature>` — verified against
-    // `@glimmer/component` by import origin.
+    // Class extending `Component<Signature>`, itself or through its base
+    // classes — verified against `@glimmer/component` by import origin.
     if (ts.isClassDeclaration(declaration)) {
-      const heritage = declaration.heritageClauses?.find(
-        (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword
-      );
+      const signature = componentTypeArgument(declaration, ctx);
 
-      for (const heritageType of heritage?.types ?? []) {
-        const isComponent =
-          originFamily(ctx.checker.getSymbolAtLocation(heritageType.expression), ctx) ===
-          'component';
-
-        if (!isComponent) continue;
-
-        const arg = heritageType.typeArguments?.[0];
-
-        if (arg) return ctx.checker.getTypeAtLocation(arg);
-      }
+      if (signature) return signature;
     }
 
     // Variable typed as `TOC<Signature>` / inline `TOC<{ … }>` — either via
@@ -1258,8 +1400,16 @@ export async function parseSignatures(
 
   if (!program || !base) return {};
 
+  return extractSignatures(program, files, base);
+}
+
+function extractSignatures(
+  program: TS.Program,
+  files: string[],
+  base: string
+): ComponentSignatureMap {
   const checker = program.getTypeChecker();
-  const anchor = program.getSourceFile(files[0] && (isEmberTemplate(files[0]) ? `${files[0]}.ts` : files[0]))?.fileName
+  const anchor = program.getSourceFile(files[0] && rootName(files[0]))?.fileName
     ?? path.resolve(base, files[0]);
   const ctx: ExtractContext = {
     checker,
@@ -1275,9 +1425,8 @@ export async function parseSignatures(
   const queue: TS.SourceFile[] = [];
 
   for (const file of files) {
-    // Undo the virtual `.gts.ts` naming added for the ember compiler host
-    const rootName = isEmberTemplate(file) ? `${file}.ts` : file;
-    const sourceFile = program.getSourceFile(rootName);
+    // The ember compiler host names a template file `.gts.ts`.
+    const sourceFile = program.getSourceFile(rootName(file));
 
     if (sourceFile) queue.push(sourceFile);
   }

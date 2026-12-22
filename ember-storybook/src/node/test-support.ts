@@ -19,3 +19,24 @@ export function tempFixture(files: Record<string, string>) {
     }
   };
 }
+
+/** A file watcher that emits what a test tells it to, as Vite's `server.watcher` does. */
+export function fakeWatcher() {
+  const listeners = new Map<string, ((file: string) => void)[]>();
+
+  return {
+    on(event: string, listener: (file: string) => void) {
+      listeners.set(event, [...(listeners.get(event) ?? []), listener]);
+    },
+    emit(event: string, file: string) {
+      for (const listener of listeners.get(event) ?? []) listener(file);
+    }
+  };
+}
+
+/** A Vite plugin hook, whether written as a function or as an object with a handler. */
+export function pluginHook(hook: unknown): (...args: unknown[]) => unknown {
+  const handler = typeof hook === 'function' ? hook : (hook as { handler: () => void }).handler;
+
+  return handler.bind({}) as (...args: unknown[]) => unknown;
+}

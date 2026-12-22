@@ -3,13 +3,16 @@ import { emitTransformCode, useEffect, useRef } from 'storybook/preview-api';
 import emberData from 'virtual:ember-storybook';
 
 import { isEmberStoryResult } from '../story-result';
-import { unwrapBlockParamsShallow } from './block-params';
+import { loadSignatures, storyDocsLoaded, usesDocgenServer } from './docgen-service';
+import { componentSource, resolveTemplateArgs } from './source-code';
 
 import type { StorySource } from '../../node/types';
 import type { StoryFn } from '../public-types';
 import type { EmberRenderer } from '../types';
-import type { BlockInfo, ComponentSignature } from 'ember-docgen';
-import type { Args, DecoratorFunction } from 'storybook/internal/types';
+import type { ComponentSignature } from 'ember-docgen';
+import type { Args, ArgTypes, DecoratorFunction } from 'storybook/internal/types';
+
+export { resolveTemplateArgs, toArgument } from './source-code';
 
 const data = emberData as Record<
   string,
@@ -33,76 +36,6 @@ function skipSourceRender(context: Parameters<DecoratorFunction<EmberRenderer>>[
 
   // eslint-disable-next-line @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-member-access
   return (!isArgsStory || sourceParams?.code) ?? sourceParams?.type === SourceType.CODE;
-}
-
-/**
- * A string, number or boolean is written inline and `null` is left out; any
- * other value is passed on as `@key={{@key}}`. Up to Storybook 10 that
- * depended on the key having an argType, which core inferred for every
- * initial arg; 11 keeps argTypes out of the story context.
- */
-export function toArgument(key: string, value: unknown): string | undefined {
-  if (value === null) {
-    return undefined;
-  }
-
-  if (typeof value === 'string') {
-    return `@${key}=${JSON.stringify(value)}`;
-  }
-
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return `@${key}={{${String(value)}}}`;
-  }
-
-  return `@${key}={{@${key}}}`;
-}
-
-function generateBlockContent(blockInfo: BlockInfo): string {
-  if (blockInfo.params.length === 0) {
-    return '...';
-  }
-
-  const paramNames = unwrapBlockParamsShallow(blockInfo.params)
-    .map((p) => p.name)
-    .join(', ');
-
-  return `{{yield ${paramNames}}}`;
-}
-
-export function generateBlockSourceCode(
-  sig: ComponentSignature,
-  args: Args,
-  indent: string
-): string {
-  const blockNames = Object.keys(sig.blocks);
-
-  if (blockNames.length === 0) return '';
-
-  const blocks: string[] = [];
-
-  for (const blockName of blockNames) {
-    const blockInfo = sig.blocks[blockName];
-    const arg = (args as Record<string, unknown>)[blockName];
-
-    if (arg === undefined && blockInfo.params.length === 0) {
-      continue;
-    }
-
-    const params = unwrapBlockParamsShallow(blockInfo.params)
-      .map((p) => p.name)
-      .join(' ');
-    const slotBindings = params ? ` as |${params}|` : '';
-
-    const content = generateBlockContent(blockInfo);
-
-    if (blockName === 'default' && !slotBindings) {
-      blocks.push(content);
-    } else {
-      blocks.push(`${indent}  <:${blockName}${slotBindings}>${content}</:${blockName}>`);
-    }
-  }
-
-  return blocks.join('\n');
 }
 
 type StoryLookup = StorySource & { componentFile?: string };
@@ -143,26 +76,10 @@ function signatureForStory(
   return data[file].signatures?.[story.signatureName ?? name];
 }
 
-export function resolveTemplateArgs(template: string, args: Args): string {
-  return template.replaceAll(/\{\{args\.(\w+)\}\}/g, (_match, key) => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const value = (args as Record<string, unknown>)[key];
-
-    if (typeof value === 'string') {
-      return JSON.stringify(value);
-    }
-
-    if (typeof value === 'number' || typeof value === 'boolean') {
-      return `{{${String(value)}}}`;
-    }
-
-    return `{{@${key}}}`;
-  });
-}
-
 export function generateSource(
   component: { name?: string },
   args: Args,
+  argTypes: ArgTypes,
   storyId?: string
 ): string | undefined {
   const meta = storyId ? getByStoryId()[storyId] : undefined;
@@ -179,50 +96,48 @@ export function generateSource(
 
   const sig = signatureForStory(meta, name);
 
-  const propsArray = Object.entries(args)
-    .filter(([k]) => !sig || !Object.hasOwn(sig.blocks, k))
-    .map(([k, v]) => toArgument(k, v))
-    .filter(Boolean);
-
-  const blockCode = sig ? generateBlockSourceCode(sig, args, '') : '';
-
-  const propsStr = propsArray.join(' ');
-
-  if (!blockCode) {
-    if (propsArray.length === 0) {
-      return `<${name} />`;
-    }
-
-    if (propsArray.length > 3) {
-      return `<${name}\n  ${propsArray.join('\n  ')}\n/>`;
-    }
-
-    return `<${name} ${propsStr} />`;
-  }
-
-  if (propsArray.length === 0) {
-    return `<${name}>\n${blockCode}\n</${name}>`;
-  }
-
-  return `<${name} ${propsStr}>\n${blockCode}\n</${name}>`;
+  return componentSource(name, sig, args, argTypes);
 }
 
 export const sourceDecorator: DecoratorFunction<EmberRenderer> = (storyFn, context) => {
   const source = useRef<string | undefined>(undefined);
+  const renders = useRef(0);
   const story = storyFn();
 
   useEffect(() => {
+    if (skipSourceRender(context)) return;
+
     // Always generate the source from the ORIGINAL story, not the decorator-wrapped
     // `storyFn()` result. A decorator wraps the story in another component, so its
     // `.name` (e.g. `IntlDecorator`) would leak into the generated source block.
     const rendered = (context.originalStoryFn as StoryFn)(context.args, context);
     const renderedForSource = isEmberStoryResult(rendered) ? rendered.component : rendered;
-
-    if (!skipSourceRender(context)) {
-      const code = generateSource(renderedForSource, context.args, context.id) ?? undefined;
+    const render = ++renders.current;
+    // Every arg counts as known, as Storybook 10's argTypes inference made it.
+    // Storybook 11 keeps argTypes out of the story context.
+    const argTypes = Object.fromEntries(Object.keys(context.args).map((name) => [name, { name }]));
+    const emit = () => {
+      const code =
+        generateSource(renderedForSource, context.args, argTypes, context.id) ?? undefined;
 
       void emitTransformCode(code, context);
       source.current = code;
+    };
+
+    emit();
+
+    // With the docgen server, the signature can arrive after the story renders,
+    // and Storybook shows the story docs' static snippet when they arrive: emit
+    // again after both, unless a later render has. Portable stories have no server.
+    if (usesDocgenServer() && !context.parameters.__isPortableStory) {
+      void (async () => {
+        await Promise.all([
+          loadSignatures(context.componentId),
+          storyDocsLoaded(context.componentId)
+        ]);
+
+        if (render === renders.current) emit();
+      })();
     }
   });
 

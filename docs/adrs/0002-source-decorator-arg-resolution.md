@@ -33,26 +33,28 @@ Chosen option: **Only `args` entries**.
 
 `args` already contains merged defaults from meta.args plus any per-story overrides. Anything in `args` has a value the user cares about. Keys only in `argTypes` are irrelevant for source display — they'd produce noisy output with no meaningful values.
 
-Only `args` entries are iterated. Each entry is formatted as follows:
+Only `args` entries are iterated, and with the component's signature, only the args it takes: a story's argTypes can add args that only serve the story (#66). A signature that lists no args counts every arg, as it may be one that couldn't be read. Each entry is formatted as follows:
 
 | Value type | Format |
 |---|---|
 | `string` | `@key="value"` |
 | `number` / `boolean` | `@key={{42}}` / `@key={{true}}` |
-| `null` | omitted |
-| Anything else (function, object, `undefined`) | `@key={{@key}}` (passthrough reference) |
+| Function / object (in argTypes) | `@key={{@key}}` (passthrough reference) |
+| Function / object (not in argTypes) | omitted |
+| `undefined` / `null` | omitted |
 
-Inline templates (`render()` with `<template>`) follow the same resolution logic via `resolveTemplateArgs`: `{{args.key}}` is substituted with the actual value, or with `{{@key}}` when the arg is not present in runtime args.
+Inline templates (`render()` with `<template>`) follow the same resolution logic via `resolveTemplateArgs`: `{{args.key}}` is substituted with the actual value, or with `{{@key}}` for a value it can't print. An attribute or argument bound to an arg without a value is left out (#136, #138), even where passing an attribute `undefined` removes the component's own: Storybook drops undefined args as controls change, so a cleared arg and an unset one look the same. Text, and a quoted attribute value, keep `{{@key}}` for an arg without a value. The components manifest reads args from source, and leaves one out only where it can name every arg the story and its meta set, inherited ones included. A spread after an object's own `args`, a quoted `'args'` key, or a story whose object it can't see (in `export { … }`, or an alias of another story) hides them.
 
 ### Consequences
 
 - Good, because the generated source is minimal — only args the user has actually configured appear.
+- Bad, because the manifest can't see args set in `.storybook/preview`, so it leaves out what's bound to them, and a signature docgen reads only in part leaves out the args it misses.
 - Bad, because users who want to see all available controls in the source (e.g., for documentation) have no built-in way to opt in.
 - Neutral, because the `allKeys` union approach was explored and discarded — it produced noise and required reverting.
 
 ### Confirmation
 
-`generateSource` iterates `Object.entries(args)` — verified by unit tests. The `toArgument` helper returns `@key={{@key}}` for any arg value that isn't a string, number, boolean or `null`. Up to Storybook 10 it also required a matching key in `argTypes`, which core inferred for every initial arg; Storybook 11 keeps `argTypes` out of the story context.
+`generateSource` iterates `Object.entries(args)` — verified by unit tests. The `toArgument` helper returns `@key={{@key}}` for any arg value that isn't string/number/boolean, undefined or null but has a matching key in `argTypes`. Both callers, the source decorator and the components manifest, pass every key in `args` as known, so such an arg is always bound: Storybook 11 keeps `argTypes` out of the story context, and Storybook 10 inferred one for every initial arg.
 
 ## More Information
 
@@ -61,4 +63,5 @@ This decision was refined through several iterations in a single session:
 1. Initially actions were filtered out (returning `undefined`) — discarded because actions are valid Ember arguments.
 2. The `allKeys` union of `args` + `argTypes` was tried — discarded because it produced noisy output including controls with no meaningful values.
 3. Bare `@key` was tried for argTypes-only keys — discarded because bare `@key` is invalid Ember/Glimmer syntax.
-4. Final approach: show only `args` entries (always has a value), use `@key={{@key}}` for non-serializable values, skip everything else.
+4. Then: show only `args` entries, use `@key={{@key}}` for non-serializable values, skip everything else.
+5. #138 settled on printing values with no switch between values and bindings: args without a value are left out, as are args the component doesn't take (#66).

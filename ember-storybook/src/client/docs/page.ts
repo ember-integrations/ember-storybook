@@ -8,7 +8,7 @@ import {
   Title,
   useOf
 } from '@storybook/addon-docs/blocks';
-import { createElement, Fragment, type ReactNode } from 'react';
+import { createElement, Fragment, type ReactNode, useEffect, useReducer } from 'react';
 import emberData from 'virtual:ember-storybook';
 
 import { BlocksSection } from './blocks/blocks';
@@ -16,16 +16,19 @@ import { ElementBlock } from './blocks/element';
 import { CssPropertiesTable, PartsTable } from './blocks/style';
 import { SubcomponentsArea } from './blocks/subcomponents';
 import { H2 } from './blocks/ui';
+import { loadSignatures } from './docgen-service';
 import { shouldShowArgsSection } from './extractArgTypes';
 import { collectSubcomponents } from './signature';
 
 import type { EmberMeta } from '../../node/types';
+import type { ListedSubcomponents } from './signature';
 import type { ComponentSignature } from 'ember-docgen';
 
-function addSignature(
+export function addSignature(
   signature: ComponentSignature,
   data: EmberMeta,
-  metaArgTypes?: Record<string, unknown>
+  metaArgTypes?: Record<string, unknown>,
+  listed?: ListedSubcomponents
 ) {
   const children: ReactNode[] = [];
 
@@ -41,17 +44,18 @@ function addSignature(
     children.push(createElement(Subheading, undefined, 'Args'), createElement(Controls));
   }
 
+  const subcomponents = collectSubcomponents(signature.blocks, data, listed);
+
   if (Object.keys(signature.blocks).length > 0) {
-    const subcomponents = collectSubcomponents(signature.blocks, data);
     const subcomponentNames = new Set(subcomponents.map((s) => s.name));
 
     children.push(
       createElement(BlocksSection, { blocks: signature.blocks, subcomponentNames, data })
     );
+  }
 
-    if (subcomponents.length > 0) {
-      children.push(createElement(SubcomponentsArea, { components: subcomponents, data }));
-    }
+  if (subcomponents.length > 0) {
+    children.push(createElement(SubcomponentsArea, { components: subcomponents, data }));
   }
 
   if (Object.keys(signature.style.customProperties).length > 0) {
@@ -88,11 +92,25 @@ function addSignature(
 export default function Page() {
   const resolved: {
     preparedMeta?: {
+      id?: string;
       argTypes?: Record<string, unknown>;
       title?: string;
       parameters?: Record<string, unknown>;
     };
   } = useOf('meta', ['meta']);
+
+  const componentId = resolved.preparedMeta?.id;
+  const [, signaturesLoaded] = useReducer((count: number) => count + 1, 0);
+
+  // With the docgen server, the signatures arrive after the page first renders.
+  useEffect(() => {
+    if (!componentId) return;
+
+    void (async () => {
+      await loadSignatures(componentId);
+      signaturesLoaded();
+    })();
+  }, [componentId]);
 
   const data = emberData as EmberMeta;
   const storyFile = resolved.preparedMeta?.parameters?.fileName as string | undefined;
@@ -112,7 +130,21 @@ export default function Page() {
   ];
 
   if (signature) {
-    children.push(...addSignature(signature, data, resolved.preparedMeta?.argTypes));
+    children.push(
+      ...addSignature(
+        signature,
+        data,
+        resolved.preparedMeta?.argTypes,
+        storyComponent?.subcomponents
+      )
+    );
+  } else {
+    // The meta's subcomponents are documented without the component's signature.
+    const subcomponents = collectSubcomponents({}, data, storyComponent?.subcomponents);
+
+    if (subcomponents.length > 0) {
+      children.push(createElement(SubcomponentsArea, { components: subcomponents, data }));
+    }
   }
 
   children.push(createElement(Stories));

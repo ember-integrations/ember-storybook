@@ -1,10 +1,11 @@
+import { rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, test } from 'vitest';
 
 import { tempFixture } from './test-support';
 
-import { Default, parseSignatures } from '../src';
+import { createDocgenSession, Default, parseSignatures } from '../src';
 
 import type { HashBlockParam } from '../src';
 
@@ -286,6 +287,156 @@ export default class List<V> extends Component<ListSignature<V>> {}
     expect(sig.args.items.type.category).toBe('array');
     expect(sig.args.activateItem.type.category).toBe('function');
     expect(sig.element).toBe('HTMLDivElement');
+  });
+
+  test('reads the signature a class passes through base classes of its own', async () => {
+    using fix = fixture({
+      '-base.ts': `
+import Component from '@glimmer/component';
+
+export interface BaseArgs {
+  /** Called with the new index */
+  onChange?: (index: number) => void;
+}
+
+export default class Base<
+  S extends { Args: BaseArgs } = { Args: BaseArgs },
+> extends Component<S> {}
+
+export class Middle<S extends { Args: BaseArgs }> extends Base<S> {}
+`.trim(),
+      'tabs.gts': `
+import Base, { Middle, type BaseArgs } from './-base';
+
+export interface TabsSignature {
+  Element: HTMLDivElement;
+  Args: BaseArgs & {
+    /** The selected tab */
+    selectedIndex?: number;
+  };
+  Blocks: { default: [] };
+}
+
+export default class Tabs extends Base<TabsSignature> {}
+
+export class Leaf extends Middle<TabsSignature> {}
+
+export class Plain extends Base {}
+`.trim()
+    });
+
+    const files = ['tabs.gts', '-base.ts'].map((f) => path.join(fix.base, 'app', f));
+    const sigs = await parseSignatures(files, {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+    const tabs = sigs['app/tabs.gts']['__DEFAULT__'];
+
+    expect(Object.keys(tabs.args).sort()).toEqual(['onChange', 'selectedIndex']);
+    expect(tabs.args.selectedIndex.description).toBe('The selected tab');
+    expect(tabs.element).toBe('HTMLDivElement');
+    expect(Object.keys(tabs.blocks)).toEqual(['default']);
+    expect(Object.keys(sigs['app/tabs.gts'].Leaf.args).sort()).toEqual([
+      'onChange',
+      'selectedIndex'
+    ]);
+    // Without a type argument, a base's type parameter is its default.
+    expect(Object.keys(sigs['app/tabs.gts'].Plain.args)).toEqual(['onChange']);
+  });
+
+  test("gives no signature where a base passes its type parameter inside a larger type", async () => {
+    using fix = fixture({
+      'wrapped.gts': `
+import Component from '@glimmer/component';
+
+interface BaseArgs {
+  onChange?: () => void;
+}
+
+interface OwnSignature {
+  Element: HTMLDivElement;
+  Args: BaseArgs & { own?: number };
+}
+
+class Inter<S extends { Args: BaseArgs }> extends Component<S & { Blocks: { default: [] } }> {}
+
+class Wrapped<A extends BaseArgs> extends Component<{ Args: A }> {}
+
+class Middle<T extends BaseArgs> extends Wrapped<T & { middle?: boolean }> {}
+
+class Dep<A extends BaseArgs = BaseArgs, S = { Args: A }> extends Component<S> {}
+
+export class ThroughIntersection extends Inter<OwnSignature> {}
+
+export class ThroughObject extends Wrapped<BaseArgs & { own?: number }> {}
+
+export class ThroughMiddle extends Middle<BaseArgs & { own?: number }> {}
+
+export class ThroughDefault extends Dep<BaseArgs & { own?: number }> {}
+
+export class Direct extends Component<OwnSignature> {}
+`.trim()
+    });
+
+    const sigs = await parseSignatures([path.join(fix.base, 'app', 'wrapped.gts')], {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+
+    // Their constraint's args would leave out `own`, so they get none.
+    for (const name of ['ThroughIntersection', 'ThroughObject', 'ThroughMiddle', 'ThroughDefault']) {
+      expect(sigs['app/wrapped.gts']).not.toHaveProperty(name);
+    }
+
+    expect(Object.keys(sigs['app/wrapped.gts'].Direct.args).sort()).toEqual(['onChange', 'own']);
+  });
+
+  test("reads a signature that only reuses a base's type parameter name", async () => {
+    using fix = fixture({
+      'shadowed.gts': `
+import Component from '@glimmer/component';
+
+class Base<T> extends Component<{
+  Element: HTMLDivElement;
+  Args: { identity?: <T>(value: T) => T; flags?: { [T in 'a' | 'b']?: T } };
+}> {}
+
+export class Leaf extends Base<string> {}
+`.trim()
+    });
+
+    const sigs = await parseSignatures([path.join(fix.base, 'app', 'shadowed.gts')], {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+
+    expect(Object.keys(sigs['app/shadowed.gts'].Leaf.args).sort()).toEqual(['flags', 'identity']);
+  });
+
+  test('rejects a class whose base extends a local Component lookalike', async () => {
+    using fix = fixture({
+      'fake-component.ts': `
+export default class Component<S> {
+  readonly args!: S;
+}
+`.trim(),
+      'local.gts': `
+import Component from './fake-component';
+
+class Base<S> extends Component<S> {}
+
+interface LocalSignature {
+  Element: HTMLElement;
+  Args: { label: string };
+}
+
+export default class Local extends Base<LocalSignature> {}
+`.trim()
+    });
+
+    const files = ['local.gts', 'fake-component.ts'].map((f) => path.join(fix.base, 'app', f));
+    const sigs = await parseSignatures(files, {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+
+    expect(sigs).toEqual({});
   });
 
   test('returns empty map for files without components', async () => {
@@ -1128,6 +1279,145 @@ export class Widget extends Component<WidgetSignature> {
       expect(param.nested).toBeUndefined();
     });
   });
+
+  describe('unfolds object-typed args', () => {
+    async function argsOf(source: string) {
+      using fix = fixture({ 'option.gts': source.trim() });
+      const sigs = await parseSignatures([path.join(fix.base, 'app/option.gts')], {
+        tsconfigFile: path.join(fix.base, 'tsconfig.json')
+      });
+
+      return sigs['app/option.gts'].Option.args;
+    }
+
+    test('keeps the optionality, description and default of nested properties', async () => {
+      const args = await argsOf(`
+import type { TOC } from '@ember/component/template-only';
+
+interface WidgetArgs {
+  /** Label of the widget */
+  label: string;
+  /** Shown for extra details about the widget */
+  subtitle?: string;
+  /**
+   * Size of the widget
+   *
+   * @defaultValue 'md'
+   */
+  size?: 'sm' | 'md' | 'lg';
+}
+
+export const Option = {} as unknown as TOC<{
+  Args: {
+    widget: WidgetArgs;
+    additionalWidgets?: WidgetArgs[];
+  };
+}>;
+`);
+
+      const widgetProperties = {
+        label: { type: { category: 'string' }, required: true, description: 'Label of the widget' },
+        subtitle: { type: { category: 'string' }, required: false, description: 'Shown for extra details about the widget' },
+        size: {
+          type: { category: 'enum', options: ['sm', 'md', 'lg'] },
+          required: false,
+          description: 'Size of the widget',
+          defaultValue: "'md'"
+        }
+      };
+
+      expect(args.widget.type).toMatchObject({
+        category: 'object',
+        raw: 'WidgetArgs',
+        properties: widgetProperties
+      });
+      expect(args.additionalWidgets.type).toMatchObject({
+        category: 'array',
+        elementType: { category: 'object', properties: widgetProperties }
+      });
+    });
+
+    test('unfolds an intersection of object types', async () => {
+      const args = await argsOf(`
+import type { TOC } from '@ember/component/template-only';
+
+type IconSpec = { icon: string } & {
+  tooltip?: {
+    /** Text of the tooltip */
+    title: string;
+  };
+};
+
+export const Option = {} as unknown as TOC<{
+  Args: { icon: IconSpec };
+}>;
+`);
+
+      expect(args.icon.type).toMatchObject({
+        category: 'object',
+        raw: 'IconSpec',
+        properties: {
+          icon: { type: { category: 'string' }, required: true },
+          tooltip: {
+            type: {
+              category: 'object',
+              properties: {
+                title: {
+                  type: { category: 'string' },
+                  required: true,
+                  description: 'Text of the tooltip'
+                }
+              }
+            },
+            required: false
+          }
+        }
+      });
+    });
+
+    test('unfolds an args interface another component exports', async () => {
+      using fix = fixture({
+        'badge.gts': `
+import type { TOC } from '@ember/component/template-only';
+
+export interface BadgeArgs {
+  /** Text of the badge */
+  label: string;
+  skin?: 'neutral' | 'success' | 'danger';
+}
+
+export const Badge = {} as unknown as TOC<{ Args: BadgeArgs }>;
+`.trim(),
+        'menu-item.gts': `
+import type { TOC } from '@ember/component/template-only';
+import type { BadgeArgs } from './badge.gts';
+
+export const MenuItem = {} as unknown as TOC<{
+  Args: { title: string; prefixBadge?: BadgeArgs };
+}>;
+`.trim()
+      });
+
+      const sigs = await parseSignatures(
+        [path.join(fix.base, 'app/badge.gts'), path.join(fix.base, 'app/menu-item.gts')],
+        { tsconfigFile: path.join(fix.base, 'tsconfig.json') }
+      );
+      const badgeArgs = sigs['app/badge.gts'].Badge.args;
+
+      expect(Object.keys(badgeArgs)).toEqual(['label', 'skin']);
+      expect(sigs['app/menu-item.gts'].MenuItem.args.prefixBadge).toMatchObject({
+        required: false,
+        type: {
+          category: 'object',
+          raw: 'BadgeArgs',
+          properties: {
+            label: { type: badgeArgs.label.type, required: true, description: 'Text of the badge' },
+            skin: { type: badgeArgs.skin.type, required: false }
+          }
+        }
+      });
+    });
+  });
 });
 
 describe('default exports', () => {
@@ -1149,6 +1439,85 @@ export class MenuItemDivider extends Component<{ Element: HTMLLIElement }> {}
 
     expect(sigs['app/menu-item.gts'][Default].name).toBe('MenuItem');
     expect(sigs['app/menu-item.gts'].MenuItemDivider).not.toHaveProperty('name');
+  });
+});
+
+describe('createDocgenSession', () => {
+  const greeting = (args: string) => `
+import type { TOC } from '@ember/component/template-only';
+
+export interface GreetingSignature {
+  Args: { ${args} };
+}
+
+export const Greeting: TOC<GreetingSignature> = <template>Hello {{@name}}</template>;
+`;
+
+  test('extracts what parseSignatures does, a file at a time', async () => {
+    using fix = fixture({
+      'greeting.gts': greeting('name: string'),
+      'farewell.gts': greeting('name: string; until?: string').replaceAll('Greeting', 'Farewell')
+    });
+
+    const tsconfigFile = path.join(fix.base, 'tsconfig.json');
+    const files = ['app/greeting.gts', 'app/farewell.gts'].map((file) => path.join(fix.base, file));
+    const session = createDocgenSession({ tsconfigFile })!;
+
+    for (const file of files) {
+      expect(session.parseSignatures([file])).toEqual(
+        await parseSignatures([file], { tsconfigFile })
+      );
+    }
+  });
+
+  test('extracts a file again once it changes', () => {
+    using fix = fixture({ 'greeting.gts': greeting('name: string') });
+
+    const file = path.join(fix.base, 'app/greeting.gts');
+    const session = createDocgenSession({ tsconfigFile: path.join(fix.base, 'tsconfig.json') })!;
+    const argNames = () => Object.keys(session.parseSignatures([file])['app/greeting.gts']!.Greeting!.args);
+
+    expect(argNames()).toEqual(['name']);
+
+    writeFileSync(file, greeting('name: string; polite?: boolean'));
+    // A later modification time, in case the write lands within the last one's resolution.
+    utimesSync(file, new Date(), new Date(Date.now() + 2000));
+
+    expect(argNames()).toEqual(['name', 'polite']);
+  });
+
+  test('keeps extracting after a file it read stops parsing or is deleted', () => {
+    using fix = fixture({
+      'greeting.gts': greeting('name: string'),
+      'farewell.gts': `
+import type { TOC } from '@ember/component/template-only';
+import type { GreetingSignature } from './greeting.gts';
+
+export interface FarewellSignature {
+  Args: GreetingSignature['Args'];
+}
+
+export const Farewell: TOC<FarewellSignature> = <template>Bye {{@name}}</template>;
+`
+    });
+
+    const greetingFile = path.join(fix.base, 'app/greeting.gts');
+    const farewell = path.join(fix.base, 'app/farewell.gts');
+    const session = createDocgenSession({ tsconfigFile: path.join(fix.base, 'tsconfig.json') })!;
+    const extracted = (file: string) => Object.keys(session.parseSignatures([file]));
+
+    expect(extracted(farewell)).toEqual(['app/farewell.gts']);
+
+    writeFileSync(greetingFile, 'export const Greeting = <template>Hello');
+    utimesSync(greetingFile, new Date(), new Date(Date.now() + 2000));
+
+    expect(extracted(greetingFile)).toEqual([]);
+    expect(extracted(farewell)).toEqual(['app/farewell.gts']);
+
+    rmSync(greetingFile);
+
+    expect(extracted(greetingFile)).toEqual([]);
+    expect(extracted(farewell)).toEqual(['app/farewell.gts']);
   });
 });
 
