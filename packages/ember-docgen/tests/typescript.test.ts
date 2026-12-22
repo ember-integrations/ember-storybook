@@ -289,6 +289,156 @@ export default class List<V> extends Component<ListSignature<V>> {}
     expect(sig.element).toBe('HTMLDivElement');
   });
 
+  test('reads the signature a class passes through base classes of its own', async () => {
+    using fix = fixture({
+      '-base.ts': `
+import Component from '@glimmer/component';
+
+export interface BaseArgs {
+  /** Called with the new index */
+  onChange?: (index: number) => void;
+}
+
+export default class Base<
+  S extends { Args: BaseArgs } = { Args: BaseArgs },
+> extends Component<S> {}
+
+export class Middle<S extends { Args: BaseArgs }> extends Base<S> {}
+`.trim(),
+      'tabs.gts': `
+import Base, { Middle, type BaseArgs } from './-base';
+
+export interface TabsSignature {
+  Element: HTMLDivElement;
+  Args: BaseArgs & {
+    /** The selected tab */
+    selectedIndex?: number;
+  };
+  Blocks: { default: [] };
+}
+
+export default class Tabs extends Base<TabsSignature> {}
+
+export class Leaf extends Middle<TabsSignature> {}
+
+export class Plain extends Base {}
+`.trim()
+    });
+
+    const files = ['tabs.gts', '-base.ts'].map((f) => path.join(fix.base, 'app', f));
+    const sigs = await parseSignatures(files, {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+    const tabs = sigs['app/tabs.gts']['__DEFAULT__'];
+
+    expect(Object.keys(tabs.args).sort()).toEqual(['onChange', 'selectedIndex']);
+    expect(tabs.args.selectedIndex.description).toBe('The selected tab');
+    expect(tabs.element).toBe('HTMLDivElement');
+    expect(Object.keys(tabs.blocks)).toEqual(['default']);
+    expect(Object.keys(sigs['app/tabs.gts'].Leaf.args).sort()).toEqual([
+      'onChange',
+      'selectedIndex'
+    ]);
+    // Without a type argument, a base's type parameter is its default.
+    expect(Object.keys(sigs['app/tabs.gts'].Plain.args)).toEqual(['onChange']);
+  });
+
+  test("gives no signature where a base passes its type parameter inside a larger type", async () => {
+    using fix = fixture({
+      'wrapped.gts': `
+import Component from '@glimmer/component';
+
+interface BaseArgs {
+  onChange?: () => void;
+}
+
+interface OwnSignature {
+  Element: HTMLDivElement;
+  Args: BaseArgs & { own?: number };
+}
+
+class Inter<S extends { Args: BaseArgs }> extends Component<S & { Blocks: { default: [] } }> {}
+
+class Wrapped<A extends BaseArgs> extends Component<{ Args: A }> {}
+
+class Middle<T extends BaseArgs> extends Wrapped<T & { middle?: boolean }> {}
+
+class Dep<A extends BaseArgs = BaseArgs, S = { Args: A }> extends Component<S> {}
+
+export class ThroughIntersection extends Inter<OwnSignature> {}
+
+export class ThroughObject extends Wrapped<BaseArgs & { own?: number }> {}
+
+export class ThroughMiddle extends Middle<BaseArgs & { own?: number }> {}
+
+export class ThroughDefault extends Dep<BaseArgs & { own?: number }> {}
+
+export class Direct extends Component<OwnSignature> {}
+`.trim()
+    });
+
+    const sigs = await parseSignatures([path.join(fix.base, 'app', 'wrapped.gts')], {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+
+    // Their constraint's args would leave out `own`, so they get none.
+    for (const name of ['ThroughIntersection', 'ThroughObject', 'ThroughMiddle', 'ThroughDefault']) {
+      expect(sigs['app/wrapped.gts']).not.toHaveProperty(name);
+    }
+
+    expect(Object.keys(sigs['app/wrapped.gts'].Direct.args).sort()).toEqual(['onChange', 'own']);
+  });
+
+  test("reads a signature that only reuses a base's type parameter name", async () => {
+    using fix = fixture({
+      'shadowed.gts': `
+import Component from '@glimmer/component';
+
+class Base<T> extends Component<{
+  Element: HTMLDivElement;
+  Args: { identity?: <T>(value: T) => T; flags?: { [T in 'a' | 'b']?: T } };
+}> {}
+
+export class Leaf extends Base<string> {}
+`.trim()
+    });
+
+    const sigs = await parseSignatures([path.join(fix.base, 'app', 'shadowed.gts')], {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+
+    expect(Object.keys(sigs['app/shadowed.gts'].Leaf.args).sort()).toEqual(['flags', 'identity']);
+  });
+
+  test('rejects a class whose base extends a local Component lookalike', async () => {
+    using fix = fixture({
+      'fake-component.ts': `
+export default class Component<S> {
+  readonly args!: S;
+}
+`.trim(),
+      'local.gts': `
+import Component from './fake-component';
+
+class Base<S> extends Component<S> {}
+
+interface LocalSignature {
+  Element: HTMLElement;
+  Args: { label: string };
+}
+
+export default class Local extends Base<LocalSignature> {}
+`.trim()
+    });
+
+    const files = ['local.gts', 'fake-component.ts'].map((f) => path.join(fix.base, 'app', f));
+    const sigs = await parseSignatures(files, {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+
+    expect(sigs).toEqual({});
+  });
+
   test('returns empty map for files without components', async () => {
     using fix = fixture({
       'util.ts': `

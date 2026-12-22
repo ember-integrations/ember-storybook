@@ -547,24 +547,95 @@ function exportNameForDeclaration(
   return undefined;
 }
 
-/** Whether a declaration is a component: class extends `Component<S>`, or a
- * variable annotated with a signature wrapper (`TOC<S>`, `ComponentLike<S>`, …). */
-function isComponentLikeDeclaration(declaration: TS.Declaration, ctx: ExtractContext): boolean {
-  if (ts.isClassDeclaration(declaration)) {
-    for (const clause of declaration.heritageClauses ?? []) {
-      if (clause.token !== ts.SyntaxKind.ExtendsKeyword) continue;
+/** The class a heritage clause names, when it's declared as a class (in source or a `.d.ts`). */
+function baseClassDeclaration(
+  expression: TS.Expression,
+  ctx: ExtractContext
+): TS.ClassDeclaration | undefined {
+  return canonicalSymbol(ctx.checker.getSymbolAtLocation(expression), ctx.checker)
+    ?.getDeclarations()
+    ?.find(ts.isClassDeclaration);
+}
 
-      for (const heritageType of clause.types) {
-        if (
-          originFamily(ctx.checker.getSymbolAtLocation(heritageType.expression), ctx) ===
-          'component'
-        ) {
-          return true;
-        }
-      }
+/**
+ * The type argument a class passes to `Component<S>`, directly or through base
+ * classes (`class Tabs extends TabsBase<TabsSignature>`, where `TabsBase<S>`
+ * extends `Component<S>`): `null` when it extends `Component` without one, or
+ * with one this can't work out, and `undefined` when it doesn't extend
+ * `Component`. In a base class, its own type parameter stands for what the
+ * subclass passes for it, or else its default. The checker's public API can't
+ * put a type in for a parameter inside a larger type (`Component<S & Extra>`,
+ * `Component<{ Args: A }>`, a default that names another parameter), so those
+ * give `null` rather than the parameter's constraint.
+ */
+function componentTypeArgument(
+  declaration: TS.ClassDeclaration,
+  ctx: ExtractContext,
+  typeArguments?: readonly (TS.Type | null)[],
+  seen = new Set<TS.ClassDeclaration>()
+): TS.Type | null | undefined {
+  seen.add(declaration);
+
+  const parameters: readonly TS.TypeParameterDeclaration[] = declaration.typeParameters ?? [];
+  // By symbol, not name: a generic callback's or mapped type's own `T` isn't the class's.
+  const parameterNamed = (node: TS.Node): TS.TypeParameterDeclaration | undefined => {
+    if (!ts.isTypeReferenceNode(node) || node.typeArguments) return undefined;
+
+    const declarations = ctx.checker.getSymbolAtLocation(node.typeName)?.getDeclarations();
+
+    return parameters.find((candidate) => declarations?.includes(candidate));
+  };
+  const mentionsParameter = (node: TS.Node): boolean =>
+    parameterNamed(node) !== undefined ||
+    ts.forEachChild(node, (child) => mentionsParameter(child) || undefined) === true;
+  // The type a node stands for here, or `null` where it can't be worked out.
+  const typeOf = (node: TS.TypeNode): TS.Type | null => {
+    if (!typeArguments) return ctx.checker.getTypeAtLocation(node);
+
+    const parameter = parameterNamed(node);
+
+    if (parameter) {
+      const given = typeArguments[parameters.indexOf(parameter)];
+
+      if (given !== undefined) return given;
+      if (!parameter.default || mentionsParameter(parameter.default)) return null;
+
+      return ctx.checker.getTypeAtLocation(parameter.default);
     }
 
-    return false;
+    return mentionsParameter(node) ? null : ctx.checker.getTypeAtLocation(node);
+  };
+
+  for (const clause of declaration.heritageClauses ?? []) {
+    if (clause.token !== ts.SyntaxKind.ExtendsKeyword) continue;
+
+    for (const heritageType of clause.types) {
+      const args = heritageType.typeArguments ?? [];
+
+      if (
+        originFamily(ctx.checker.getSymbolAtLocation(heritageType.expression), ctx) ===
+        'component'
+      ) {
+        return args[0] ? typeOf(args[0]) : null;
+      }
+
+      const base = baseClassDeclaration(heritageType.expression, ctx);
+
+      if (base && !seen.has(base)) {
+        return componentTypeArgument(base, ctx, args.map(typeOf), seen);
+      }
+    }
+  }
+
+  return undefined;
+}
+
+/** Whether a declaration is a component: class extends `Component<S>`, itself
+ * or through its base classes, or a variable annotated with a signature
+ * wrapper (`TOC<S>`, `ComponentLike<S>`, …). */
+function isComponentLikeDeclaration(declaration: TS.Declaration, ctx: ExtractContext): boolean {
+  if (ts.isClassDeclaration(declaration)) {
+    return componentTypeArgument(declaration, ctx) !== undefined;
   }
 
   if (ts.isVariableDeclaration(declaration)) {
@@ -1168,24 +1239,12 @@ function signatureTypeOfExport(
   }
 
   for (const declaration of symbol.getDeclarations() ?? []) {
-    // Class extending `Component<Signature>` — verified against
-    // `@glimmer/component` by import origin.
+    // Class extending `Component<Signature>`, itself or through its base
+    // classes — verified against `@glimmer/component` by import origin.
     if (ts.isClassDeclaration(declaration)) {
-      const heritage = declaration.heritageClauses?.find(
-        (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword
-      );
+      const signature = componentTypeArgument(declaration, ctx);
 
-      for (const heritageType of heritage?.types ?? []) {
-        const isComponent =
-          originFamily(ctx.checker.getSymbolAtLocation(heritageType.expression), ctx) ===
-          'component';
-
-        if (!isComponent) continue;
-
-        const arg = heritageType.typeArguments?.[0];
-
-        if (arg) return ctx.checker.getTypeAtLocation(arg);
-      }
+      if (signature) return signature;
     }
 
     // Variable typed as `TOC<Signature>` / inline `TOC<{ … }>` — either via
