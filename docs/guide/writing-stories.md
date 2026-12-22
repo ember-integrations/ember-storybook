@@ -200,27 +200,25 @@ export const WithTitle: StoryObj<CardSignature['Args']> = {
 
 CSF Next does this inference for you via `preview.meta()`.
 
-Two cases need the args spelled out with `preview.type<{ args }>()`:
-
-- **Story-only args**, which the story's `render` uses but the component doesn't
-  declare (e.g. the text a story puts in a block).
-- **Generic components** (e.g. `Select<T>`), whose args can't be inferred.
-
-`preview.type` adds these args to the component's, and `meta.story()` checks both. `render`
-only infers the component's args, though, and a typed `render` takes its own instead, so type
-its args with both:
+**Story-only args**, which the story's `render` uses but the component doesn't declare (e.g.
+the text a story puts in a block), go in the type of `render`'s args. A typed `render` adds
+the args it declares to the component's, and `meta.story()` checks both. Declare the
+component's args there too where `render` uses them:
 
 ```gts [tag.stories.gts]
 import preview from '#storybook/preview';
 import Tag, { type TagSignature } from './tag.gts';
 
-type StoryArgs = TagSignature['Args'] & { label: string };
-
-const meta = preview.type<{ args: StoryArgs }>().meta({
+const meta = preview.meta({
   component: Tag,
-  render: (args: StoryArgs) => <template><Tag @type={{args.type}}>{{args.label}}</Tag></template>
+  render: (args: TagSignature['Args'] & { label: string }) =>
+    <template><Tag @type={{args.type}}>{{args.label}}</Tag></template>
 });
 ```
+
+**Generic components** (e.g. `Select<T>`), whose args can't be inferred, need them spelled
+out with `preview.type<{ args }>()`. It adds them to the component's, for `render` and
+`meta.story()` alike.
 
 ## What's Next
 

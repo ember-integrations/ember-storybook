@@ -33,7 +33,7 @@ import type {
  * - class components (`Component<S>` — matched through the instance `args`)
  *
  * Anything else (untyped components, plain templates) falls back to loose
- * args; `preview.type<{ args: … }>()` overrides the inference explicitly.
+ * args; `preview.type<{ args: … }>()` adds args the inference can't see.
  */
 type EmberComponent<TArgs extends Args> =
   TOC<{ Args: TArgs }> | (abstract new (...args: never[]) => { args: Readonly<TArgs> });
@@ -138,7 +138,7 @@ export interface EmberPreview<TRenderer extends EmberRenderer> extends Omit<
   >(
     input: MetaInput<TRenderer, WithRenderArgs<TArgs, TRenderArgs>, Decorators, TMetaArgKeys> & {
       component: EmberComponent<TArgs>;
-      render?: ArgsStoryFn<TRenderer, TArgs & TRenderArgs & TRenderer['args']>;
+      render?: ArgsStoryFn<TRenderer, NoInfer<TArgs> & TRenderArgs & TRenderer['args']>;
     }
   ): EmberMeta<
     MetaTypes<TRenderer, WithRenderArgs<TArgs, TRenderArgs>, Decorators, TMetaArgKeys>,

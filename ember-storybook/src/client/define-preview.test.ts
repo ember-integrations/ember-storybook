@@ -211,6 +211,21 @@ describe('preview.meta() args', () => {
     expect(typed.input.args).toEqual({ name: 'Zoey', theme: 'dark' });
   });
 
+  test("a render typed with only the story's own args adds them to the component's", () => {
+    const meta = preview.meta({
+      component: Greeting,
+      render: (args: { nickname: string }) => ({ args })
+    });
+
+    meta.story({ args: { name: 'Zoey', nickname: 'Z' } });
+    // @ts-expect-error -- `name` is still required
+    meta.story({ args: { nickname: 'Z' } });
+    // @ts-expect-error -- not a name
+    meta.story({ args: { name: 1, nickname: 'Z' } });
+
+    expect(meta._tag).toBe('Meta');
+  });
+
   test('meta.type() adds an arg that a story sets', () => {
     const meta = preview.meta({ component: Greeting, args: { name: 'Zoey' } });
     const withIcon = meta.type<{ args: { icon: string } }>();
