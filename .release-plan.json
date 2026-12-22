@@ -2,8 +2,8 @@
   "solution": {
     "ember-storybook": {
       "impact": "minor",
-      "oldVersion": "0.5.1",
-      "newVersion": "0.6.0",
+      "oldVersion": "0.6.0",
+      "newVersion": "0.7.0",
       "tagName": "latest",
       "constraints": [
         {
@@ -13,6 +13,10 @@
         {
           "impact": "patch",
           "reason": "Appears in changelog section :bug: Bug Fix"
+        },
+        {
+          "impact": "patch",
+          "reason": "Appears in changelog section :house: Internal"
         }
       ],
       "pkgJSONPath": "./ember-storybook/package.json"
@@ -21,5 +25,5 @@
       "oldVersion": "0.0.3"
     }
   },
-  "description": "## Release (2026-12-20)\n\n* ember-storybook 0.6.0 (minor)\n\n#### :rocket: Enhancement\n* `ember-storybook`\n  * [#122](https://github.com/ember-integrations/ember-storybook/pull/122) Support Storybook's docgen server ([@aklkv](https://github.com/aklkv))\n  * [#89](https://github.com/ember-integrations/ember-storybook/pull/89) Generate Storybook's components manifest for AI agents (MCP) ([@aklkv](https://github.com/aklkv))\n\n#### :bug: Bug Fix\n* `ember-storybook`\n  * [#131](https://github.com/ember-integrations/ember-storybook/pull/131) Fix inferred option values in control panel ([@tcjr](https://github.com/tcjr))\n  * [#135](https://github.com/ember-integrations/ember-storybook/pull/135) Pick the route-story backend on Ember 7.5 ([@aklkv](https://github.com/aklkv))\n  * [#88](https://github.com/ember-integrations/ember-storybook/pull/88) Look up a story's signature in its own component file ([@aklkv](https://github.com/aklkv))\n* Other\n  * [#117](https://github.com/ember-integrations/ember-storybook/pull/117) Read the params of a block typed by reference ([@aklkv](https://github.com/aklkv))\n\n#### :memo: Documentation\n* [#82](https://github.com/ember-integrations/ember-storybook/pull/82) Document large story suites and `preview.type` ([@aklkv](https://github.com/aklkv))\n\n#### Committers: 2\n- Alexey Kulakov ([@aklkv](https://github.com/aklkv))\n- Tom Carter ([@tcjr](https://github.com/tcjr))\n"
+  "description": "## Release (2026-12-22)\n\n* ember-storybook 0.7.0 (minor)\n\n#### :rocket: Enhancement\n* `ember-storybook`\n  * [#133](https://github.com/ember-integrations/ember-storybook/pull/133) Add support for unfolding object-typed args in the Args table ([@phndiaye](https://github.com/phndiaye))\n  * [#139](https://github.com/ember-integrations/ember-storybook/pull/139) Show only the args a story passes in \"Show code\" ([@aklkv](https://github.com/aklkv))\n\n#### :bug: Bug Fix\n* Other\n  * [#144](https://github.com/ember-integrations/ember-storybook/pull/144) Read a component's signature through its base classes ([@aklkv](https://github.com/aklkv))\n* `ember-storybook`\n  * [#141](https://github.com/ember-integrations/ember-storybook/pull/141) List a meta's subcomponents on the docs page instead of throwing ([@aklkv](https://github.com/aklkv))\n\n#### :house: Internal\n* `ember-storybook`\n  * [#143](https://github.com/ember-integrations/ember-storybook/pull/143) Leave out meta subcomponents a later spread or computed key may replace ([@aklkv](https://github.com/aklkv))\n\n#### Committers: 2\n- Alexey Kulakov ([@aklkv](https://github.com/aklkv))\n- Philippe Ndiaye ([@phndiaye](https://github.com/phndiaye))\n"
 }

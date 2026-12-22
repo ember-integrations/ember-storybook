@@ -1,5 +1,28 @@
 # Changelog
 
+## Release (2026-12-22)
+
+* ember-storybook 0.7.0 (minor)
+
+#### :rocket: Enhancement
+* `ember-storybook`
+  * [#133](https://github.com/ember-integrations/ember-storybook/pull/133) Add support for unfolding object-typed args in the Args table ([@phndiaye](https://github.com/phndiaye))
+  * [#139](https://github.com/ember-integrations/ember-storybook/pull/139) Show only the args a story passes in "Show code" ([@aklkv](https://github.com/aklkv))
+
+#### :bug: Bug Fix
+* Other
+  * [#144](https://github.com/ember-integrations/ember-storybook/pull/144) Read a component's signature through its base classes ([@aklkv](https://github.com/aklkv))
+* `ember-storybook`
+  * [#141](https://github.com/ember-integrations/ember-storybook/pull/141) List a meta's subcomponents on the docs page instead of throwing ([@aklkv](https://github.com/aklkv))
+
+#### :house: Internal
+* `ember-storybook`
+  * [#143](https://github.com/ember-integrations/ember-storybook/pull/143) Leave out meta subcomponents a later spread or computed key may replace ([@aklkv](https://github.com/aklkv))
+
+#### Committers: 2
+- Alexey Kulakov ([@aklkv](https://github.com/aklkv))
+- Philippe Ndiaye ([@phndiaye](https://github.com/phndiaye))
+
 ## Release (2026-12-20)
 
 * ember-storybook 0.6.0 (minor)
