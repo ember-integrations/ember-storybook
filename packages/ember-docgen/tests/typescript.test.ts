@@ -1375,6 +1375,26 @@ export const Option = {} as unknown as TOC<{
       });
     });
 
+    test("doesn't unfold TypeScript's lib types, even ones a dependency adds to", async () => {
+      const args = await argsOf(`
+import type { TOC } from '@ember/component/template-only';
+
+// As a dependency may, like flatpickr: HTMLElement is then declared outside the lib too.
+declare global {
+  interface HTMLElement {
+    _widget?: string;
+  }
+}
+
+export const Option = {} as unknown as TOC<{
+  Args: { container?: HTMLElement; rect?: DOMRect };
+}>;
+`);
+
+      expect(args.container.type).toEqual({ category: 'other', raw: 'HTMLElement' });
+      expect(args.rect.type).toEqual({ category: 'other', raw: 'DOMRect' });
+    });
+
     test('unfolds an args interface another component exports', async () => {
       using fix = fixture({
         'badge.gts': `
