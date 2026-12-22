@@ -10,10 +10,10 @@ import type { OutletMode } from '../client/types';
 /**
  * The "Ember" toolbar menu: how a route story should render `{{outlet}}`.
  *
- * Registered as a custom tool (not `globalTypes.toolbar`) because Storybook 10
+ * Registered as a custom tool (not `globalTypes.toolbar`) because Storybook
  * resolves toolbar `icon` strings against a fixed manager-side icon map — the
  * Ember brand icon can only be supplied through a tool's own `render`. The
- * value still lives in globals (see `globalTypes` in `client/config.ts`), so
+ * value still lives in globals (see `initialGlobals` in `client/config.ts`), so
  * the renderer and `initialGlobals` keep working unchanged.
  */
 const ADDON_ID = 'ember-storybook';

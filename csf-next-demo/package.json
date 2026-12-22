@@ -13,7 +13,7 @@
     "lint:js": "eslint . --cache",
     "lint:js:fix": "eslint . --fix",
     "lint:types": "ember-tsc --noEmit",
-    "sb": "storybook dev --no-open",
+    "sb": "storybook dev",
     "build-storybook": "storybook build",
     "test": "vitest run"
   },
@@ -48,7 +48,7 @@
     "eslint-plugin-storybook": "catalog:lint",
     "prettier": "catalog:lint",
     "storybook": "catalog:lib",
-    "storybook-addon-test-codegen": "^3.0.4",
+    "storybook-addon-test-codegen": "^4.1.0",
     "typescript": "catalog:build",
     "vite": "catalog:build",
     "vitest": "catalog:test"

@@ -271,13 +271,38 @@ describe('sourceDecorator', () => {
     const context = {
       id: 'example-page--japanese',
       args: {},
-      argTypes: {},
+      // Storybook 11 throws when a decorator reads them.
+      get argTypes(): never {
+        throw new Error('argTypes is not part of the story context');
+      },
       parameters: { docs: { source: { type: SourceType.DYNAMIC } } },
       originalStoryFn: () => originalComponent
     } as unknown as Parameters<typeof sourceDecorator>[1];
 
     sourceDecorator(() => decoratedComponent, context);
 
-    expect(emitTransformCode).toHaveBeenCalledWith('<OriginalPage />', context);
+    const [code, passedContext] = vi.mocked(emitTransformCode).mock.lastCall ?? [];
+
+    expect(code).toBe('<OriginalPage />');
+    expect(passedContext).toBe(context);
+  });
+
+  test('binds an arg it cannot print, with no argTypes in the context', () => {
+    const component = { name: 'OriginalPage' };
+    const context = {
+      id: 'example-page--clickable',
+      args: { onClick: vi.fn() },
+      get argTypes(): never {
+        throw new Error('argTypes is not part of the story context');
+      },
+      parameters: { docs: { source: { type: SourceType.DYNAMIC } } },
+      originalStoryFn: () => component
+    } as unknown as Parameters<typeof sourceDecorator>[1];
+
+    sourceDecorator(() => component, context);
+
+    expect(vi.mocked(emitTransformCode).mock.lastCall?.[0]).toBe(
+      '<OriginalPage @onClick={{@onClick}} />'
+    );
   });
 });

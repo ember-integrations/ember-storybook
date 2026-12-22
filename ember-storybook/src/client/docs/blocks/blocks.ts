@@ -1,7 +1,7 @@
 import { DocsContext, Markdown, Subheading } from '@storybook/addon-docs/blocks';
 import { createElement, Fragment, type MouseEvent, type ReactNode, useContext } from 'react';
 import { NAVIGATE_URL } from 'storybook/internal/core-events';
-import { styled } from 'storybook/theming';
+import { styled } from 'storybook/theming/emotion';
 
 import { subcomponentName } from '../signature';
 import { TableWrapper } from './ui';

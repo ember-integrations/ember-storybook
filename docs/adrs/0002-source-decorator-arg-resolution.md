@@ -54,7 +54,7 @@ Inline templates (`render()` with `<template>`) follow the same resolution logic
 
 ### Confirmation
 
-`generateSource` iterates `Object.entries(args)` — verified by unit tests. The `toArgument` helper returns `@key={{@key}}` for any arg value that isn't string/number/boolean, undefined or null but has a matching key in `argTypes`.
+`generateSource` iterates `Object.entries(args)` — verified by unit tests. The `toArgument` helper returns `@key={{@key}}` for any arg value that isn't string/number/boolean, undefined or null but has a matching key in `argTypes`. Both callers, the source decorator and the components manifest, pass every key in `args` as known, so such an arg is always bound: Storybook 11 keeps `argTypes` out of the story context, and Storybook 10 inferred one for every initial arg.
 
 ## More Information
 

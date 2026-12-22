@@ -33,7 +33,6 @@ export default defineConfig({
       /typedoc/,
       /^typedoc-plugin-/,
       /^@storybook\/addon-docs/,
-      /^@storybook\/react-dom-shim/,
       /^react(\/|$)/,
       /^react-dom/,
       // The docs renderer's MDXProvider and the compiled MDX pages must share

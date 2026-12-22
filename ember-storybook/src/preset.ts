@@ -1,7 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
 import { type StorybookConfigVite, withoutVitePlugins } from '@storybook/builder-vite';
-import { versions } from 'storybook/internal/common';
 
 import { emberIndexer } from './node/indexer';
 import { buildComponentsManifest } from './node/manifest';
@@ -88,16 +87,11 @@ async function features(options: Options): Promise<Record<string, unknown>> {
   return (await options.presets.apply('features')) as Record<string, unknown>;
 }
 
-/**
- * The docgen server's feature flag, which Storybook 11 renamed. `storybook`
- * is a peer dependency, so `versions` is the running Storybook's.
- */
+/** Whether the project turns on the docgen server (`features.docgenServer`). */
 async function docgenServerEnabled(options: Options): Promise<boolean> {
-  const flag =
-    Number(versions.storybook.split('.', 1)[0]) >= 11 ? 'docgenServer' : 'experimentalDocgenServer';
   const enabled = await features(options);
 
-  return enabled[flag] === true;
+  return enabled.docgenServer === true;
 }
 
 export const viteFinal: StorybookConfigVite['viteFinal'] = async (

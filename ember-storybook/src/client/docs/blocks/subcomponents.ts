@@ -1,6 +1,6 @@
 import { PureArgsTable, Subheading } from '@storybook/addon-docs/blocks';
 import { createElement, type ReactNode } from 'react';
-import { styled } from 'storybook/theming';
+import { styled } from 'storybook/theming/emotion';
 
 import { buildArgTypes } from '../extractArgTypes';
 import { BlocksTable, ParamRow, ParamType } from './blocks';

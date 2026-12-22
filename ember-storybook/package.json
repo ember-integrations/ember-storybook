@@ -82,7 +82,6 @@
   "dependencies": {
     "@mdx-js/react": "catalog:lib",
     "@storybook/builder-vite": "catalog:lib",
-    "@storybook/global": "catalog:lib",
     "content-tag": "catalog:build",
     "ember-modifier": "catalog:frontend",
     "oxc-parser": "catalog:build",
@@ -92,8 +91,8 @@
     "typedoc-plugin-ember": "workspace:*"
   },
   "peerDependencies": {
-    "storybook": "^10.5.0",
-    "vite": "^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0"
+    "storybook": "^11.0.5",
+    "vite": "^6.3.0 || ^7.0.0 || ^8.0.0"
   },
   "devDependencies": {
     "ember-docgen": "workspace:*",
@@ -108,13 +107,14 @@
     "@gossi/config-prettier": "catalog:lint",
     "@rollup/plugin-babel": "catalog:build",
     "@storybook/addon-docs": "catalog:lib",
-    "@storybook/react-dom-shim": "catalog:lib",
     "@types/node": "catalog:types",
     "@types/react": "catalog:types",
+    "@types/react-dom": "catalog:types",
     "ember-source": "^7.3.0",
     "eslint": "catalog:lint",
     "prettier": "catalog:lint",
     "react": "catalog:frontend",
+    "react-dom": "catalog:frontend",
     "storybook": "catalog:lib",
     "tsdown": "catalog:build",
     "typescript": "catalog:build",

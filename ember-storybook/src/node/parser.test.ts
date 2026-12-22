@@ -675,7 +675,16 @@ import { Select } from 'some-addon';
 const local = <template>Local</template>;
 export default {
   component: List,
-  subcomponents: { ...others, call: make(), render() {}, Select, local, Item: List.Item }
+  subcomponents: {
+    ...others,
+    call: make(),
+    render() {},
+    Select,
+    local,
+    Item: List.Item,
+    Optional: List?.Item,
+    Asserted: List?.Item!
+  }
 } satisfies Meta;
 `.trim()
     });
@@ -685,7 +694,9 @@ export default {
     expect(result.subcomponents).toEqual({
       Select: { signatureName: 'Select' },
       local: { signatureName: 'local' },
-      Item: {}
+      Item: {},
+      Optional: {},
+      Asserted: {}
     });
     expect(result.unreadableSubcomponents).toEqual([
       'a spread',

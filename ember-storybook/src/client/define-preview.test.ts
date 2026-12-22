@@ -42,7 +42,8 @@ const { mocks, shim } = vi.hoisted(() => {
     render: vi.fn(),
     renderToCanvas: vi.fn(),
     parameters: { renderer: 'ember' },
-    globalTypes: { outlet: { defaultValue: 'hole' } },
+    globalTypes: { outlet: { description: 'How a route story renders {{outlet}}' } },
+    initialGlobals: { outlet: 'hole' },
     argTypesEnhancers: [vi.fn()]
   };
 
@@ -61,6 +62,8 @@ vi.mock('./docs/annotations', () => shim(mocks.docs));
 
 import { definePreview } from './define-preview';
 
+import type { TOC } from '@ember/component/template-only';
+
 const userRenderToCanvas = vi.fn();
 
 describe('definePreview', () => {
@@ -75,6 +78,7 @@ describe('definePreview', () => {
     expect(composed.renderToCanvas).toBe(mocks.framework.renderToCanvas);
     expect(composed.parameters).toMatchObject({ renderer: 'ember' });
     expect(composed.globalTypes).toHaveProperty('outlet');
+    expect(composed.initialGlobals).toMatchObject({ outlet: 'hole' });
     expect(composed.argTypesEnhancers).toContain(mocks.docs.argTypesEnhancers[0]);
     expect(composed.argTypesEnhancers).toContain(mocks.framework.argTypesEnhancers[0]);
     expect(composed.decorators).toContain(mocks.docs.decorators[0]);
@@ -86,7 +90,7 @@ describe('definePreview', () => {
         ember: {},
         layout: 'centered'
       },
-      globalTypes: { locale: { defaultValue: 'en' } },
+      globalTypes: { locale: { description: 'Locale' } },
       initialGlobals: { locale: 'en' },
       tags: ['autodocs'],
       renderToCanvas: userRenderToCanvas
@@ -99,11 +103,20 @@ describe('definePreview', () => {
       layout: 'centered'
     });
     expect(composed.globalTypes).toHaveProperty('locale');
-    expect(composed.initialGlobals).toMatchObject({ locale: 'en' });
+    expect(composed.initialGlobals).toMatchObject({ outlet: 'hole', locale: 'en' });
     expect(composed.tags).toContain('autodocs');
     // The framework injects its annotations after the user's addons, but the
     // user's own top-level keys are merged last and win.
     expect(composed.renderToCanvas).toBe(userRenderToCanvas);
+  });
+
+  test("a project's initialGlobals override the outlet default", () => {
+    const preview = definePreview({
+      parameters: { ember: {} },
+      initialGlobals: { outlet: 'placeholder' }
+    });
+
+    expect(preview.composed.initialGlobals).toMatchObject({ outlet: 'placeholder' });
   });
 
   test('keeps user-registered addon annotations in the composition', () => {
@@ -139,5 +152,88 @@ describe('definePreview', () => {
 
     expect(story._tag).toBe('Story');
     expect(story.meta).toBe(meta);
+  });
+});
+
+// The `@ts-expect-error` lines are what these check: `lint:types` fails when
+// one stops being an error.
+describe('preview.meta() args', () => {
+  interface GreetingSignature {
+    Args: { name: string; title?: string };
+  }
+
+  const Greeting = {} as TOC<GreetingSignature>;
+  const preview = definePreview({});
+
+  test("a story must set the required args meta doesn't", () => {
+    const meta = preview.meta({ component: Greeting });
+
+    meta.story({ args: { name: 'Zoey' } });
+    // @ts-expect-error -- `name` is required
+    meta.story({ args: { title: 'Dr' } });
+    // @ts-expect-error -- `name` is required
+    meta.story();
+    // A render that takes no args needs none.
+    meta.story({ render: () => ({}) });
+
+    expect(meta._tag).toBe('Meta');
+  });
+
+  test('args set in meta are optional in its stories', () => {
+    const meta = preview.meta({ component: Greeting, args: { name: 'Zoey' } });
+
+    meta.story();
+    meta.story({ args: { title: 'Dr' } });
+
+    expect(meta.input.args).toEqual({ name: 'Zoey' });
+  });
+
+  test('a typed render and preview.type() add args', () => {
+    const withRender = preview.meta({
+      component: Greeting,
+      render: (args: GreetingSignature['Args'] & { nickname: string }) => ({ args }),
+      args: { nickname: 'Z' }
+    });
+
+    withRender.story({ args: { name: 'Zoey' } });
+    // @ts-expect-error -- `name` is still required
+    withRender.story({ args: { title: 'Dr' } });
+
+    const typed = preview.type<{ args: { theme: 'light' | 'dark' } }>().meta({
+      component: Greeting,
+      args: { name: 'Zoey', theme: 'dark' }
+    });
+
+    typed.story();
+    // @ts-expect-error -- not a theme
+    typed.story({ args: { theme: 'blue' } });
+
+    expect(typed.input.args).toEqual({ name: 'Zoey', theme: 'dark' });
+  });
+
+  test("a render typed with only the story's own args adds them to the component's", () => {
+    const meta = preview.meta({
+      component: Greeting,
+      render: (args: { nickname: string }) => ({ args })
+    });
+
+    meta.story({ args: { name: 'Zoey', nickname: 'Z' } });
+    // @ts-expect-error -- `name` is still required
+    meta.story({ args: { nickname: 'Z' } });
+    // @ts-expect-error -- not a name
+    meta.story({ args: { name: 1, nickname: 'Z' } });
+
+    expect(meta._tag).toBe('Meta');
+  });
+
+  test('meta.type() adds an arg that a story sets', () => {
+    const meta = preview.meta({ component: Greeting, args: { name: 'Zoey' } });
+    const withIcon = meta.type<{ args: { icon: string } }>();
+
+    withIcon.story({ args: { icon: 'star' } });
+    // @ts-expect-error -- `icon` is required
+    withIcon.story({ args: { title: 'Dr' } });
+
+    expect(withIcon._tag).toBe('Meta');
   });
 });

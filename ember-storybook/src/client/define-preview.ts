@@ -5,12 +5,25 @@ import * as docsAnnotations from './docs/annotations';
 
 import type { EmberRenderer } from './types';
 import type { TOC } from '@ember/component/template-only';
-import type { AddonTypes, InferTypes, Meta, Preview, PreviewAddon } from 'storybook/internal/csf';
+import type {
+  AddonTypes,
+  InferTypes,
+  Meta,
+  MetaInput,
+  MetaTypes,
+  Preview,
+  PreviewAddonEntry,
+  Story,
+  StoryArgs,
+  TypedMetaArgKeys,
+  WithRenderArgs
+} from 'storybook/internal/csf';
 import type {
   Args,
   ArgsStoryFn,
-  ComponentAnnotations,
-  ProjectAnnotations
+  DecoratorFunction,
+  ProjectAnnotations,
+  StoryAnnotations
 } from 'storybook/internal/types';
 
 /**
@@ -20,7 +33,7 @@ import type {
  * - class components (`Component<S>` — matched through the instance `args`)
  *
  * Anything else (untyped components, plain templates) falls back to loose
- * args; `preview.type<{ args: … }>()` overrides the inference explicitly.
+ * args; `preview.type<{ args: … }>()` adds args the inference can't see.
  */
 type EmberComponent<TArgs extends Args> =
   TOC<{ Args: TArgs }> | (abstract new (...args: never[]) => { args: Readonly<TArgs> });
@@ -54,7 +67,7 @@ const internalAnnotations = [frameworkAnnotations, docsAnnotations];
  */
 export type EmberTypes<Addons extends AddonTypes = AddonTypes> = EmberRenderer & Addons;
 
-type InferAddonTypes<Addons extends PreviewAddon<never>[]> = [InferTypes<Addons>] extends [never]
+type InferAddonTypes<Addons extends PreviewAddonEntry[]> = [InferTypes<Addons>] extends [never]
   ? AddonTypes
   : InferTypes<Addons>;
 
@@ -74,7 +87,7 @@ type InferAddonTypes<Addons extends PreviewAddon<never>[]> = [InferTypes<Addons>
  * });
  * ```
  */
-export function definePreview<Addons extends PreviewAddon<never>[]>(
+export function definePreview<Addons extends PreviewAddonEntry[]>(
   input: ProjectAnnotations<EmberTypes<InferAddonTypes<Addons>>> & { addons?: Addons }
 ): EmberPreview<EmberTypes<InferAddonTypes<Addons>>> {
   return definePreviewBase<EmberTypes<InferAddonTypes<Addons>>, Addons>({
@@ -107,22 +120,83 @@ export interface EmberPreview<TRenderer extends EmberRenderer> extends Omit<
   type<R>(): EmberPreview<TRenderer & R>;
 
   /**
-   * Creates the component meta for a story file; `meta.story()` then requires
-   * exactly the component's args.
+   * Creates the component meta for a story file. Args set here are optional
+   * in its stories; the component's other required args must be set in each
+   * story. A typed `render` adds the args it declares beyond the component's.
    *
    * ```ts
    * const meta = preview.meta({ component: Button });
    * export const Primary = meta.story({ args: { label: 'Click me' } });
    * ```
    */
-  meta<TArgs extends Args, TInput extends ComponentAnnotations<TRenderer & { args: TArgs }, TArgs>>(
-    input: TInput & {
-      component?: EmberComponent<TArgs>;
-      render?: ArgsStoryFn<TRenderer & { args: TArgs }, TArgs>;
+  meta<
+    TArgs extends Args,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches any decorator, as Storybook's renderers do
+    Decorators extends DecoratorFunction<TRenderer, any>,
+    TRenderArgs = unknown,
+    TMetaArgKeys extends PropertyKey = never
+  >(
+    input: MetaInput<TRenderer, WithRenderArgs<TArgs, TRenderArgs>, Decorators, TMetaArgKeys> & {
+      component: EmberComponent<TArgs>;
+      render?: ArgsStoryFn<TRenderer, NoInfer<TArgs> & TRenderArgs & TRenderer['args']>;
     }
-  ): Meta<TRenderer & { args: Simplify<TArgs & NonNullable<TInput['args']>> }, TInput>;
+  ): EmberMeta<
+    MetaTypes<TRenderer, WithRenderArgs<TArgs, TRenderArgs>, Decorators, TMetaArgKeys>,
+    TMetaArgKeys
+  >;
 
-  meta<TInput extends ComponentAnnotations<TRenderer, TRenderer['args']>>(
-    input: TInput
-  ): Meta<TRenderer, TInput>;
+  meta<
+    TArgs extends Args,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches any decorator, as Storybook's renderers do
+    Decorators extends DecoratorFunction<TRenderer, any>,
+    TMetaArgKeys extends PropertyKey = never
+  >(
+    input: MetaInput<TRenderer, TArgs, Decorators, TMetaArgKeys> & {
+      component?: unknown;
+      render?: ArgsStoryFn<TRenderer, TArgs & TRenderer['args']>;
+    }
+  ): EmberMeta<MetaTypes<TRenderer, TArgs, Decorators, TMetaArgKeys>, TMetaArgKeys>;
+}
+
+/**
+ * The meta returned by `preview.meta()`. Args set in meta are optional in its
+ * stories; the other required args must be set in each story.
+ */
+export interface EmberMeta<
+  TRenderer extends EmberRenderer,
+  TMetaArgKeys extends PropertyKey = never
+> extends Meta<TRenderer, TMetaArgKeys> {
+  /** Creates a story whose render takes no args, so it needs none. */
+  story<
+    TInput extends
+      | (() => TRenderer['storyResult'])
+      | (StoryAnnotations<TRenderer, TRenderer['args']> & {
+          render: () => TRenderer['storyResult'];
+        })
+  >(
+    story: TInput
+  ): Story<TRenderer, TInput extends () => TRenderer['storyResult'] ? { render: TInput } : TInput>;
+
+  /** Creates a story. It must set the required args that meta didn't set. */
+  story<
+    TInput extends Simplify<
+      StoryAnnotations<TRenderer, TRenderer['args'], StoryArgs<TRenderer['args'], TMetaArgKeys>>
+    >
+  >(
+    story: TInput
+  ): Story<TRenderer, TInput>;
+
+  /** Creates a story without annotations, when meta sets every required arg. */
+  story(
+    ..._args: Partial<TRenderer['args']> extends StoryArgs<TRenderer['args'], TMetaArgKeys>
+      ? []
+      : [never]
+  ): Story<TRenderer, Record<string, never>>;
+
+  /**
+   * Adds types to the stories created from this meta, such as an arg that
+   * only one story has:
+   * `meta.type<{ args: { icon: string } }>().story({ args: { icon: 'star' } })`.
+   */
+  type<S>(): EmberMeta<TRenderer & S, TypedMetaArgKeys<TMetaArgKeys, S>>;
 }

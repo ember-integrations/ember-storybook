@@ -1,7 +1,7 @@
 /* eslint-disable unicorn/no-null */
 import { Heading } from '@storybook/addon-docs/blocks';
 import { createElement } from 'react';
-import { styled, type Theme } from 'storybook/theming';
+import { styled, type Theme } from 'storybook/theming/emotion';
 
 export interface Entry {
   name: string;

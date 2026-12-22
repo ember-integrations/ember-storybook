@@ -274,4 +274,40 @@ export const Plain = {};
     expect(docsOf('factory.stories.gts')).toEqual({ args: {}, argNames: undefined });
     expect(docsOf('own.stories.gts')).toEqual({ args: { count: 2 }, argNames: ['count'] });
   });
+
+  test('reads only plain values, under plain keys', () => {
+    using fix = tempFixture({
+      'test.stories.gts': `
+import { Greeting } from './greeting.gts';
+export default { title: 'Greeting', component: Greeting } satisfies Meta;
+export const Values: StoryObj = {
+  args: {
+    'quoted key': 'q',
+    pattern: /x/,
+    big: 10n,
+    negative: -1n,
+    get computed() { return 1; },
+    method() {},
+    kept: 'k'
+  }
+};
+export const NumericKey: StoryObj = { args: { a: 1, 1: 'x', b: 2 } };
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
+    const docsOf = (name: string) => {
+      const id = result.stories.find((story) => story.name === name)?.id ?? '';
+      const { args, argNames } = result.docs.stories[id] ?? {};
+
+      return { args, argNames };
+    };
+
+    expect(docsOf('Values')).toEqual({
+      args: { 'quoted key': 'q', kept: 'k' },
+      argNames: ['quoted key', 'pattern', 'big', 'negative', 'computed', 'method', 'kept']
+    });
+    // A key that isn't a name may replace any arg before it.
+    expect(docsOf('Numeric Key')).toEqual({ args: { b: 2 }, argNames: undefined });
+  });
 });

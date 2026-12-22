@@ -1,5 +1,5 @@
 // This file is a fork of `@storybook/addon-docs`' `DocsRenderer`, copied from
-// `src/DocsRenderer.tsx` at version 10.5.0. It replicates the docs renderer
+// `src/DocsRenderer.tsx` at version 11.0.5. It replicates the docs renderer
 // so we can override a single detail: the `ErrorBoundary` must NOT get a
 // `key={Math.random()}` (see below).
 //
@@ -9,8 +9,9 @@
 // silently drift, breaking the docs page. On every addon-docs bump, re-verify
 // this file against the upstream source and port any relevant changes.
 import { AnchorMdx, CodeOrSourceMdx, Docs, HeadersMdx } from '@storybook/addon-docs/blocks';
-import { renderElement, unmountElement } from '@storybook/react-dom-shim';
 import { Component, createElement } from 'react';
+
+import { renderElement, unmountElement } from './react-dom-client';
 
 import type { ReactNode } from 'react';
 import type { DocsContextProps } from 'storybook/internal/types';

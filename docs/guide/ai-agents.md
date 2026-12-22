@@ -74,13 +74,12 @@ through [refs](./sharing#side-by-side-refs).
 ## Docgen Server (Experimental)
 
 Storybook's docgen server extracts each component when something asks for it, instead of
-all of them when Storybook starts. Turn it on with the feature flag, which Storybook 11
-renames:
+all of them when Storybook starts. Turn it on with the feature flag:
 
 ```ts [.storybook/main.ts]
 const config: StorybookConfig = {
   // ...
-  features: { experimentalDocgenServer: true }, // `docgenServer` in Storybook 11
+  features: { docgenServer: true },
 };
 ```
 

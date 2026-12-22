@@ -113,12 +113,9 @@ export const sourceDecorator: DecoratorFunction<EmberRenderer> = (storyFn, conte
     const rendered = (context.originalStoryFn as StoryFn)(context.args, context);
     const renderedForSource = isEmberStoryResult(rendered) ? rendered.component : rendered;
     const render = ++renders.current;
-    // Every arg counts as known, as Storybook's argTypes inference makes it;
-    // with the docgen server, the preview doesn't infer them.
-    const argTypes = {
-      ...Object.fromEntries(Object.keys(context.args).map((name) => [name, { name }])),
-      ...context.argTypes
-    };
+    // Every arg counts as known, as Storybook 10's argTypes inference made it.
+    // Storybook 11 keeps argTypes out of the story context.
+    const argTypes = Object.fromEntries(Object.keys(context.args).map((name) => [name, { name }]));
     const emit = () => {
       const code =
         generateSource(renderedForSource, context.args, argTypes, context.id) ?? undefined;
