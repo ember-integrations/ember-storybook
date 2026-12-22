@@ -1,6 +1,6 @@
 /**
  * Read plain values (strings, numbers, booleans, null, undefined, and arrays and
- * objects of those) out of the Babel AST nodes Storybook's CSF parser keeps for
+ * objects of those) out of the ESTree nodes Storybook's CSF parser keeps for
  * meta and story annotations. Anything computed, like a `fn()` spy or `void 0`,
  * is not static.
  */
@@ -16,28 +16,31 @@ function isNode(value: unknown): value is Node {
   return typeof value === 'object' && value !== null && 'type' in value;
 }
 
+// A string, number, boolean or null literal; not a regular expression or a bigint.
+function isPlainLiteral(node: Node): boolean {
+  return node.type === 'Literal' && node.regex == undefined && node.bigint == undefined;
+}
+
+// `key: value`, not a method, getter or setter.
+function isValueProperty(property: Node): boolean {
+  return property.type === 'Property' && property.kind === 'init' && !property.method;
+}
+
 function propertyKey(property: Node): string | undefined {
   if (property.computed) return undefined;
 
   const key = property.key as Node;
 
   if (key.type === 'Identifier') return key.name as string;
-  if (key.type === 'StringLiteral') return key.value as string;
+  if (key.type === 'Literal' && typeof key.value === 'string') return key.value;
 
   return undefined;
 }
 
 function evaluate(node: Node): unknown {
   switch (node.type) {
-    case 'StringLiteral':
-    case 'NumericLiteral':
-    case 'BooleanLiteral': {
-      return node.value;
-    }
-
-    case 'NullLiteral': {
-      // eslint-disable-next-line unicorn/no-null -- the story's own value
-      return null;
+    case 'Literal': {
+      return isPlainLiteral(node) ? node.value : NOT_STATIC;
     }
 
     case 'Identifier': {
@@ -56,8 +59,10 @@ function evaluate(node: Node): unknown {
     case 'UnaryExpression': {
       const argument = node.argument as Node;
 
-      return node.operator === '-' && argument.type === 'NumericLiteral'
-        ? -(argument.value as number)
+      return node.operator === '-' &&
+        argument.type === 'Literal' &&
+        typeof argument.value === 'number'
+        ? -argument.value
         : NOT_STATIC;
     }
 
@@ -73,7 +78,7 @@ function evaluate(node: Node): unknown {
       const result: Record<string, unknown> = {};
 
       for (const property of node.properties as Node[]) {
-        const key = property.type === 'ObjectProperty' ? propertyKey(property) : undefined;
+        const key = isValueProperty(property) ? propertyKey(property) : undefined;
         const value = key === undefined ? NOT_STATIC : evaluate(property.value as Node);
 
         if (key === undefined || value === NOT_STATIC) return NOT_STATIC;
@@ -103,8 +108,7 @@ function assignStatic(result: Map<string, unknown>, node: Node): Map<string, unk
     }
 
     const key = propertyKey(property);
-    const value =
-      property.type === 'ObjectProperty' ? evaluate(property.value as Node) : NOT_STATIC;
+    const value = isValueProperty(property) ? evaluate(property.value as Node) : NOT_STATIC;
 
     if (key === undefined) result.clear();
     else if (value === NOT_STATIC) result.delete(key);
@@ -292,7 +296,7 @@ export function listedComponents(node: unknown): ListedComponents {
 
   // `subcomponents: undefined` and `null` list nothing.
   if (
-    object.type === 'NullLiteral' ||
+    (isPlainLiteral(object) && object.value === null) ||
     (object.type === 'Identifier' && object.name === 'undefined')
   ) {
     return result;
@@ -311,8 +315,7 @@ export function listedComponents(node: unknown): ListedComponents {
 
   for (const property of object.properties as Node[]) {
     const key = property.type === 'SpreadElement' ? undefined : propertyKey(property);
-    const value =
-      property.type === 'ObjectProperty' ? unwrapTypes(property.value as Node) : undefined;
+    const value = isValueProperty(property) ? unwrapTypes(property.value as Node) : undefined;
 
     if (key === undefined) {
       const what = property.type === 'SpreadElement' ? 'a spread' : 'a computed key';
@@ -321,7 +324,11 @@ export function listedComponents(node: unknown): ListedComponents {
       components.clear();
     } else if (value?.type === 'Identifier') {
       components.set(key, value.name as string);
-    } else if (value?.type === 'MemberExpression' || value?.type === 'OptionalMemberExpression') {
+    } else if (
+      value?.type === 'MemberExpression' ||
+      (value?.type === 'ChainExpression' &&
+        unwrapTypes(value.expression as Node).type === 'MemberExpression')
+    ) {
       components.set(key, undefined);
     } else {
       components.delete(key);
@@ -338,7 +345,7 @@ function staticPropertyNode(node: unknown, name: string): Node | undefined {
   if (!isNode(node) || node.type !== 'ObjectExpression') return undefined;
 
   for (const property of node.properties as Node[]) {
-    if (property.type === 'ObjectProperty' && propertyKey(property) === name) {
+    if (isValueProperty(property) && propertyKey(property) === name) {
       return property.value as Node;
     }
   }
