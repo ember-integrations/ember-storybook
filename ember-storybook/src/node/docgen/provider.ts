@@ -3,9 +3,8 @@ import path from 'node:path';
 import { getComponentIdFromEntry, getStoryImportPathFromEntry } from 'storybook/internal/common';
 
 import { buildArgTypes } from '../../client/docs/extractArgTypes';
-import { componentFileOf, describeComponent, subcomponentFilesOf } from '../manifest';
+import { describeComponent, documentedFilesOf } from '../manifest';
 import { parseStoryFile } from '../parser';
-import { normalizeFilePath } from '../shared';
 import { batched, createSignatureExtractor, signaturesFor } from './docgen';
 
 import type {
@@ -33,14 +32,13 @@ export async function docgenPayload(
 ): Promise<DocgenPayload> {
   const id = getComponentIdFromEntry(entry);
   const parsed = parseStoryFile(path.resolve(storyPath));
-  const componentFile = componentFileOf(parsed);
-  const files = [...(componentFile ? [componentFile] : []), ...subcomponentFilesOf(parsed)];
+  const files = documentedFilesOf(parsed);
   // Asked for in the same turn, the files share a batch, and its signatures.
   const [extracted] = await Promise.all(files.map((file) => signaturesOf(file)));
   const emberSignatures = files.length > 0 ? signaturesFor(files, extracted) : {};
-  const { signature, name, description, apiDescription } = describeComponent(
+  const { signature, name, description, apiDescription, subcomponents } = describeComponent(
     parsed,
-    componentFile ? emberSignatures[normalizeFilePath(componentFile)] : undefined,
+    emberSignatures,
     entry.title.split('/').at(-1) ?? id
   );
 
@@ -52,6 +50,9 @@ export async function docgenPayload(
     jsDocTags: {},
     argTypes: signature ? (buildArgTypes(signature) as StrictArgTypes) : undefined,
     apiDescription,
+    // Without `argTypes`, which Storybook's args table would add tabs for: the
+    // docs page documents these itself.
+    subcomponents,
     renderer: 'ember',
     // What the docs page and "Show code" read, in place of a bundle of every
     // signature. A string, because Storybook's channel cuts deeper values short.

@@ -17,6 +17,8 @@ export type ListedSubcomponents = NonNullable<StoryFile['component']['subcompone
 export interface SubcomponentRef {
   name: string;
   signature?: ComponentSignature;
+  /** The export in the project that `signature` belongs to. */
+  source?: { filePath: string; exportName: string };
   importPath?: string;
 }
 
@@ -145,7 +147,11 @@ export function collectSubcomponents(
         const entry = data[filePath] as ComponentFile;
 
         if (Object.hasOwn(entry.signatures, exportName)) {
-          show({ name, signature: applyModifiers(entry.signatures[exportName], modifiers) });
+          show({
+            name,
+            signature: applyModifiers(entry.signatures[exportName], modifiers),
+            source: { filePath, exportName }
+          });
         }
       } else if (filePath) {
         // Project-local file without an extractable signature
@@ -170,7 +176,14 @@ export function collectSubcomponents(
 
       if (key) seenComponents.add(key);
 
-      result.push({ name, signature });
+      result.push({
+        name,
+        signature,
+        source:
+          signature && file && signatureName
+            ? { filePath: file, exportName: signatureName }
+            : undefined
+      });
     }
   }
 

@@ -34,7 +34,7 @@ function mapTypeToControl(
   }
 }
 
-const IDENTIFIER = /^[$A-Z_a-z][\w$]*$/;
+export const IDENTIFIER = /^[$A-Z_a-z][\w$]*$/;
 
 function printType(type: ArgTypeInfo, indent = ''): string {
   if (type.category === 'enum' && type.options && type.options.length > 0) {

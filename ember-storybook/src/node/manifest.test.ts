@@ -8,13 +8,13 @@ import {
   apiDescription,
   buildComponentsManifest,
   describeComponent,
-  storyExamples,
-  subcomponentFilesOf
+  documentedFilesOf,
+  storyExamples
 } from './manifest';
 import { Default } from './shared';
 
 import type { StoryFile } from './parser';
-import type { ComponentSignature } from 'ember-docgen';
+import type { BlockParam, ComponentSignature } from 'ember-docgen';
 import type { IndexEntry } from 'storybook/internal/types';
 
 const signature: ComponentSignature = {
@@ -47,6 +47,22 @@ const signature: ComponentSignature = {
   element: 'HTMLButtonElement',
   style: { customProperties: {}, parts: {} }
 };
+
+const yielded = (name: string, componentRef: BlockParam['componentRef']): BlockParam => ({
+  name,
+  type: 'Invokable',
+  componentRef
+});
+
+/** The Arguments section of a component that takes one optional string. */
+const argumentsOf = (name: string) =>
+  [
+    '## Arguments',
+    '',
+    '| Name | Type | Default | Description |',
+    '| --- | --- | --- | --- |',
+    `| \`@${name}\` | \`string\` |  |  |`
+  ].join('\n');
 
 describe('apiDescription', () => {
   test('describes args, blocks and the splattributes element', () => {
@@ -97,6 +113,72 @@ describe('apiDescription', () => {
     );
   });
 
+  test('names a yielded component whose name or package the block does not tell', () => {
+    const params: ComponentSignature['blocks'][string]['params'] = [
+      yielded('Item', { filePath: './item.gts', exportName: Default }),
+      {
+        Row: yielded('Row', { filePath: './item.gts', exportName: Default, local: true }),
+        Link: yielded('Link', {
+          filePath: './node_modules/ui-lib/link.d.ts',
+          exportName: 'Link',
+          importPath: 'ui-lib'
+        })
+      }
+    ];
+    const item = { ...signature, name: 'ListItem' };
+
+    expect(
+      apiDescription(
+        { args: {}, blocks: { default: { params } }, element: undefined, style: signature.style },
+        { './item.gts': { meta: {}, signatures: { [Default]: item } } }
+      )
+    ).toBe(
+      [
+        '## Blocks',
+        '',
+        '- default block',
+        '  - yields `Item` (component `ListItem`)',
+        '  - yields a hash:',
+        '    - `Row`: component',
+        '    - `Link`: component from `ui-lib`'
+      ].join('\n')
+    );
+  });
+
+  test('lists the members of a named type a block yields', () => {
+    const checkbox = yielded('Checkbox', { filePath: './form.gts', exportName: 'CheckboxField' });
+    const params: BlockParam[] = [
+      {
+        name: 'form',
+        type: 'FormBuilder',
+        description: 'Builds the form',
+        nested: [
+          { name: 'invalid', type: 'boolean' },
+          { name: 'fields', type: 'Fields', nested: [{ Checkbox: checkbox }] }
+        ]
+      }
+    ];
+
+    expect(
+      apiDescription({
+        args: {},
+        blocks: { default: { params } },
+        element: undefined,
+        style: signature.style
+      })
+    ).toBe(
+      [
+        '## Blocks',
+        '',
+        '- default block',
+        '  - yields `form` (`FormBuilder`): Builds the form',
+        '    - `invalid`: `boolean`',
+        '    - `fields`: `Fields`',
+        '      - `Checkbox`: component `CheckboxField`'
+      ].join('\n')
+    );
+  });
+
   test('omits sections the signature does not declare', () => {
     expect(
       apiDescription({ args: {}, blocks: {}, element: undefined, style: signature.style })
@@ -122,17 +204,21 @@ const imported = (component: StoryFile['component']) =>
 const entry = (id: string, fields: Partial<IndexEntry> = {}) =>
   ({ id, name: id, type: 'story', subtype: 'story', ...fields }) as IndexEntry;
 
-describe('subcomponentFilesOf', () => {
-  test('lists the files the meta’s subcomponents come from, as absolute paths', () => {
+describe('documentedFilesOf', () => {
+  test('lists the files of the component and the meta’s subcomponents, as absolute paths', () => {
     const parsed = storyFile({
+      component: { file: './src/list.gts', signatureName: 'List' },
       subcomponents: {
         NavLink: { file: './src/nav-link.gts', signatureName: 'NavLink' },
         Select: { signatureName: 'Select' }
       }
     });
 
-    expect(subcomponentFilesOf(parsed)).toEqual([path.resolve('./src/nav-link.gts')]);
-    expect(subcomponentFilesOf(undefined)).toEqual([]);
+    expect(documentedFilesOf(parsed)).toEqual([
+      path.resolve('./src/list.gts'),
+      path.resolve('./src/nav-link.gts')
+    ]);
+    expect(documentedFilesOf(undefined)).toEqual([]);
   });
 });
 
@@ -143,7 +229,9 @@ describe('describeComponent', () => {
       docs: { args: {}, stories: {}, description: 'Buttons start actions.' }
     });
 
-    expect(describeComponent(parsed, { __DEFAULT__: signature }, 'Fallback')).toEqual({
+    expect(
+      describeComponent(parsed, { './src/button.gts': { [Default]: signature } }, 'Fallback')
+    ).toEqual({
       name: 'Button',
       description: 'Buttons start actions.',
       import: "import Button from 'ember-storybook/button';",
@@ -189,13 +277,140 @@ describe('describeComponent', () => {
   });
 
   test('falls back to the title for a component the story file does not import', () => {
-    expect(describeComponent(undefined, undefined, 'Button')).toEqual({
+    expect(describeComponent(undefined, {}, 'Button')).toEqual({
       name: 'Button',
       description: undefined,
       import: undefined,
       apiDescription: undefined,
       signature: undefined
     });
+  });
+
+  test('describes the yielded and the listed subcomponents, each with its arguments', () => {
+    const plain = (args: ComponentSignature['args']): ComponentSignature => ({
+      args,
+      blocks: {},
+      element: undefined,
+      style: signature.style
+    });
+    const text = { type: { category: 'string', raw: 'string' }, required: false, description: '' };
+    const list: ComponentSignature = {
+      ...plain({}),
+      blocks: {
+        default: {
+          params: [
+            yielded('Item', {
+              filePath: './src/list.gts',
+              exportName: 'Item',
+              modifiers: [{ name: 'WithBoundArgs', typeArgs: ['list'] }]
+            }),
+            yielded('Icon', { filePath: './icon.d.ts', exportName: 'Icon', importPath: 'ui-lib' })
+          ]
+        }
+      }
+    };
+    const signatures = {
+      './src/list.gts': {
+        List: list,
+        Item: plain({ label: text, list: text } as ComponentSignature['args'])
+      },
+      './src/nav-link.gts': { [Default]: plain({ href: text } as ComponentSignature['args']) }
+    };
+    const subcomponents = {
+      Item: { file: './src/list.gts', signatureName: 'Item', importedName: 'Item' },
+      Link: {
+        file: './src/nav-link.gts',
+        signatureName: Default,
+        name: 'NavLink',
+        importedName: Default
+      },
+      Select: { signatureName: 'Select' }
+    };
+    const link = {
+      name: 'Link',
+      path: './src/nav-link.gts',
+      import: "import Link from 'ember-storybook/nav-link';",
+      jsDocTags: {},
+      apiDescription: argumentsOf('href')
+    };
+
+    expect(
+      describeComponent(
+        storyFile({ component: { file: './src/list.gts', signatureName: 'List' }, subcomponents }),
+        signatures,
+        'Fallback'
+      ).subcomponents
+    ).toEqual({
+      Item: {
+        name: 'Item',
+        path: './src/list.gts',
+        import: "import { Item } from 'ember-storybook/list';",
+        jsDocTags: {},
+        apiDescription: argumentsOf('label')
+      },
+      Link: link
+    });
+
+    // A component from another package still has its meta's subcomponents.
+    expect(
+      describeComponent(
+        storyFile({
+          component: { signatureName: 'List' },
+          subcomponents: { Link: subcomponents.Link }
+        }),
+        signatures,
+        'Fallback'
+      ).subcomponents
+    ).toEqual({ Link: link });
+  });
+
+  test('imports the subcomponents the story file does, under the names they have here', () => {
+    const plain: ComponentSignature = {
+      args: {},
+      blocks: {},
+      element: undefined,
+      style: signature.style
+    };
+    const list = {
+      ...plain,
+      blocks: {
+        default: { params: [yielded('Row', { filePath: './src/item.gts', exportName: Default })] }
+      }
+    };
+    const signatures = {
+      './src/list.gts': { List: list },
+      './src/item.gts': { [Default]: { ...plain, name: 'ListItem' } },
+      './src/card.gts': { Card: plain }
+    };
+    const item = {
+      file: './src/item.gts',
+      signatureName: Default,
+      name: 'ListItem',
+      importedName: Default
+    };
+    const card = { file: './src/card.gts', signatureName: 'Card', importedName: 'CardExport' };
+    const importsOf = (subcomponents: StoryFile['subcomponents']) =>
+      Object.entries(
+        describeComponent(
+          storyFile({
+            component: { file: './src/list.gts', signatureName: 'List' },
+            subcomponents
+          }),
+          signatures,
+          'Fallback'
+        ).subcomponents ?? {}
+      ).map(([name, subcomponent]) => [name, subcomponent.import]);
+
+    expect(importsOf({ Row: item, Tile: card })).toEqual([
+      ['ListItem', "import ListItem from 'ember-storybook/item';"],
+      ['Tile', "import { CardExport as Tile } from 'ember-storybook/card';"]
+    ]);
+    expect(importsOf({ 'A card': card })).toEqual([
+      ['ListItem', undefined],
+      ['A card', "import { CardExport as Card } from 'ember-storybook/card';"]
+    ]);
+    // The meta's own `ListItem` isn't the one the block yields.
+    expect(importsOf({ ListItem: card })).toEqual([['ListItem', undefined]]);
   });
 });
 
@@ -364,5 +579,33 @@ describe('buildComponentsManifest', () => {
 
     expect(Object.keys(components)).toEqual(['list']);
     expect(components.list.stories.map((story) => story.id)).toEqual(['list--one', 'list--two']);
+  });
+
+  test('describes the meta’s subcomponents, whose files no other story documents', async () => {
+    using fix = tempFixture({
+      'list.gts': `
+import type { TOC } from '@ember/component/template-only';
+export const List: TOC<{ Args: { label: string } }> = <template>{{@label}}</template>;
+`.trim(),
+      'link.gts': `
+import type { TOC } from '@ember/component/template-only';
+export const NavLink: TOC<{ Args: { href: string } }> = <template>{{@href}}</template>;
+`.trim(),
+      'list.stories.gts': `
+import { List } from './list.gts';
+import { NavLink } from './link.gts';
+export default { component: List, title: 'List', subcomponents: { NavLink } } satisfies Meta;
+export const One = {};
+`.trim()
+    });
+
+    const { components } = await buildComponentsManifest([
+      entry('list--one', { title: 'List', importPath: `${fix.base}/list.stories.gts` })
+    ]);
+
+    expect(components.list.apiDescription).toContain('| `@label` (required) | `string` |');
+    expect(components.list.subcomponents?.NavLink.apiDescription).toContain(
+      '| `@href` (required) | `string` |'
+    );
   });
 });

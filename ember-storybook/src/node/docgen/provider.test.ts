@@ -86,7 +86,7 @@ const extractEach = (files: string[]): ComponentSignatureMap =>
   Object.fromEntries(
     files.map((entryPoint) => [
       path.relative(PROJECT_ROOT, entryPoint),
-      { [path.basename(entryPoint, '.gts')]: signature() }
+      { List: signature(), NavLink: signature() }
     ])
   );
 
@@ -116,6 +116,10 @@ export default { component: List, title: 'List', subcomponents: { NavLink } } sa
       normalizeFilePath(at('list.gts')),
       normalizeFilePath(at('link.gts'))
     ]);
+    expect(Object.keys(payload.subcomponents ?? {})).toEqual(['NavLink']);
+    expect(payload.subcomponents?.NavLink.path).toBe(normalizeFilePath(at('link.gts')));
+    // Storybook's args table would add a tab for it.
+    expect(payload.subcomponents?.NavLink).not.toHaveProperty('argTypes');
   });
 
   test('carries the subcomponents of a component that has no file', async () => {

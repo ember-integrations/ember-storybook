@@ -5,18 +5,14 @@ import { getService } from 'storybook/internal/core-server';
 
 import { parseEmberSignatures } from '../client/docs/docgen-payload';
 import { emberStoryFileOf } from './docgen/provider';
-import { componentFileOf, describeComponent, storyExamples } from './manifest';
+import { describeComponent, storyExamples } from './manifest';
 import { parseStoryFile } from './parser';
-import { normalizeFilePath } from './shared';
 
-import type { ComponentSignature } from 'ember-docgen';
+import type { ComponentSignatureMap } from 'ember-docgen';
 import type { DocgenPayload, IndexEntry, StoryDocsProvider } from 'storybook/internal/types';
 
 /** The component's signatures, from the docgen server's payload (see `./docgen/provider`). */
-async function signaturesOf(
-  componentId: string,
-  componentFile: string
-): Promise<Record<string, ComponentSignature> | undefined> {
+async function signaturesOf(componentId: string): Promise<ComponentSignatureMap> {
   const { docgen } = (
     getService('core/docgen', { internal: true }) as {
       queries: {
@@ -29,7 +25,7 @@ async function signaturesOf(
   ).queries;
   const payload = docgen.get({ id: componentId }) ?? (await docgen.loaded({ id: componentId }));
 
-  return parseEmberSignatures(payload)[normalizeFilePath(componentFile)];
+  return parseEmberSignatures(payload);
 }
 
 /**
@@ -59,9 +55,7 @@ export function emberStoryDocsProvider(
 
     const id = getComponentIdFromEntry(input.entry);
     const parsed = parseStoryFile(path.resolve(storyPath));
-    const componentFile = componentFileOf(parsed);
-
-    const signatures = componentFile ? await signaturesOf(id, componentFile) : undefined;
+    const signatures = parsed?.component.file ? await signaturesOf(id) : {};
     const component = describeComponent(
       parsed,
       signatures,
