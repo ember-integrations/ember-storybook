@@ -1,6 +1,6 @@
 // Compares what agents get from a Storybook built with the components manifest
 // against one built with the docgen server: every component's name,
-// description, API, import and story snippets must match.
+// description, API, subcomponents, import and story snippets must match.
 //
 //   node compare-docgen.mjs <manifest build> <docgen server build>
 
@@ -26,6 +26,10 @@ if (!Object.values(manifest.components).some((component) => component.apiDescrip
   failures.push('no component has an API description');
 }
 
+if (!Object.values(manifest.components).some((component) => component.subcomponents)) {
+  failures.push('no component has subcomponents');
+}
+
 if (manifest.v !== 0 || index.v !== 1) {
   failures.push(`expected manifest v0 and index v1, got v${manifest.v} and v${index.v}`);
 }
@@ -42,6 +46,7 @@ for (const [id, component] of Object.entries(manifest.components)) {
     name: component.name,
     description: component.description,
     apiDescription: component.apiDescription,
+    subcomponents: component.subcomponents,
     import: component.import,
     stories: component.stories.map(({ id, name, description, snippet }) => ({
       id,
@@ -54,6 +59,7 @@ for (const [id, component] of Object.entries(manifest.components)) {
     name: docgen.name,
     description: docgen.description,
     apiDescription: docgen.apiDescription,
+    subcomponents: docgen.subcomponents,
     import: storyDocs.import,
     stories: Object.values(storyDocs.stories ?? {}).map(({ id, name, description, snippet }) => ({
       id,

@@ -59,6 +59,9 @@ For each component that has stories:
   `import Button from 'my-addon/components/button';`.
 - **Its signature, as Markdown:** every argument with its type, default and description, every
   block with the parameters it yields, and the element `...attributes` is applied to.
+- **Its subcomponents' signatures:** those of the components its blocks yield, without the
+  arguments the blocks bind, and of the ones listed in the meta's
+  [`subcomponents`](./auto-docs#subcomponents).
 - **Its stories,** with each story's template as a code snippet.
 
 Everything comes from your signatures and stories, so JSDoc on arguments and blocks is what

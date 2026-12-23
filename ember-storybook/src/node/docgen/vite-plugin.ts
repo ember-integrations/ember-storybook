@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { componentFileOf, subcomponentFilesOf } from '../manifest';
+import { documentedFilesOf } from '../manifest';
 import { parseStoryFile } from '../parser';
 import { getStoryFiles, isComponentFile, isStoryFile } from '../shared';
 import { type ContributorAPI } from '../vite-plugin-orchestrator';
@@ -36,8 +36,7 @@ function isExtracted(state: SignaturesState, componentFile: string): boolean {
 
 function resolveComponentRef(storyFilePath: string): ComponentRef | undefined {
   const result = parseStoryFile(storyFilePath);
-  const componentFile = componentFileOf(result);
-  const paths = [...(componentFile ? [componentFile] : []), ...subcomponentFilesOf(result)];
+  const paths = documentedFilesOf(result);
 
   if (paths.length === 0) return undefined;
 
