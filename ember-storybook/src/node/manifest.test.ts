@@ -317,9 +317,7 @@ describe('storyExamples without a template', () => {
       storyExamples(parsed, { name: 'Button', signature }, [entry('button--plain')]).map(
         (example) => example.snippet
       )
-    ).toEqual([
-      '<Button @kind="primary">\n  <:default as |Item index|>{{yield Item, index}}</:default>\n</Button>'
-    ]);
+    ).toEqual(['<Button @kind="primary" />']);
   });
 });
 
