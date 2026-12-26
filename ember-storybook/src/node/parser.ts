@@ -285,9 +285,15 @@ function resolveLocalComponentFile(storyPath: string, source: string): string | 
   return existsSync(resolved) ? normalizeFilePath(resolved) : undefined;
 }
 
+type AnyProperty = ObjectProperty | AssignmentTargetProperty | BindingProperty;
+
+function isKey(node: AnyProperty, name: string): boolean {
+  return !node.computed && node.key.type === 'Identifier' && node.key.name === name;
+}
+
 /** Whether an object property is a `render` (`render: …` or `render() { … }`). */
-function isRenderKey(node: ObjectProperty | AssignmentTargetProperty | BindingProperty): boolean {
-  return !node.computed && node.key.type === 'Identifier' && node.key.name === 'render';
+function isRenderKey(node: AnyProperty): boolean {
+  return isKey(node, 'render');
 }
 
 /**
@@ -434,6 +440,8 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
   // and inside its `render`
   let metaDepth = 0;
   let metaRenderDepth = 0;
+  // Inside `decorators`, whose templates only wrap what a story renders
+  let decoratorsDepth = 0;
   let metaTemplate: string | undefined;
 
   // Top-level declarations a `render` can refer to (`function renderX(args) { … }`,
@@ -528,16 +536,19 @@ export function parseStoryFile(storyPath: string): StoryFile | undefined {
 
     Property(node) {
       if (metaDepth > 0 && isRenderKey(node)) metaRenderDepth++;
+      if (isKey(node, 'decorators')) decoratorsDepth++;
     },
 
     'Property:exit'(node) {
       if (metaDepth > 0 && isRenderKey(node)) metaRenderDepth--;
+      if (isKey(node, 'decorators')) decoratorsDepth--;
     },
 
     CallExpression(node) {
       if (node.callee.type !== 'Identifier') return;
       if (!node.callee.name.startsWith('template_')) return;
       if (node.arguments.length === 0) return;
+      if (decoratorsDepth > 0) return;
 
       const firstArg = node.arguments[0];
 

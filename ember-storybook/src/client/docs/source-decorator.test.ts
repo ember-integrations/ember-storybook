@@ -53,34 +53,31 @@ vi.mock('virtual:ember-storybook', () => {
       },
       // Two default exports: each must get its own signature, not the first
       // `__DEFAULT__` one.
-      '/test/with-block.stories.gts': {
-        component: { file: '/test/with-block.gts', signatureName: '__DEFAULT__' },
-        source: { 'test--with-block': { componentName: 'List', signatureName: '__DEFAULT__' } }
+      '/test/list.stories.gts': {
+        component: { file: '/test/list.gts', signatureName: '__DEFAULT__' },
+        source: { 'test--list': { componentName: 'List', signatureName: '__DEFAULT__' } }
       },
-      '/test/with-block.gts': {
+      '/test/list.gts': {
         signatures: {
           __DEFAULT__: {
-            args: {},
-            blocks: {
-              default: {
-                params: [{ name: 'item', type: 'string', description: '' }],
-                description: ''
-              }
-            },
+            args: { heading: {} },
+            blocks: {},
             element: undefined,
             style: { customProperties: {}, parts: {} }
           }
         }
       },
-      '/test/no-block.stories.gts': {
-        component: { file: '/test/no-block.gts', signatureName: '__DEFAULT__' },
-        source: { 'test--no-block': { componentName: 'Breadcrumb', signatureName: '__DEFAULT__' } }
+      '/test/breadcrumb.stories.gts': {
+        component: { file: '/test/breadcrumb.gts', signatureName: '__DEFAULT__' },
+        source: {
+          'test--breadcrumb': { componentName: 'Breadcrumb', signatureName: '__DEFAULT__' }
+        }
       },
-      '/test/no-block.gts': {
+      '/test/breadcrumb.gts': {
         signatures: {
           __DEFAULT__: {
-            args: {},
-            blocks: { default: { params: [], description: '' } },
+            args: { label: {} },
+            blocks: {},
             element: undefined,
             style: { customProperties: {}, parts: {} }
           }
@@ -256,10 +253,10 @@ describe('generateSource', () => {
 
 describe('generateSource with several default-exported components', () => {
   test("uses the story's own component signature", () => {
-    expect(generateSource({}, { label: 'Home' }, { label: {} }, 'test--no-block')).toBe(
-      '<Breadcrumb @label="Home" />'
-    );
-    expect(generateSource({}, {}, {}, 'test--with-block')).toContain('<:default as |item|>');
+    const args = { label: 'Home', heading: 'Pages' };
+
+    expect(generateSource({}, args, {}, 'test--breadcrumb')).toBe('<Breadcrumb @label="Home" />');
+    expect(generateSource({}, args, {}, 'test--list')).toBe('<List @heading="Pages" />');
   });
 });
 

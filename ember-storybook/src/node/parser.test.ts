@@ -244,6 +244,40 @@ export const WithLongName: StoryObj = {
     expect(story?.inlineTemplate).toBe('<Greeting @name={{args.name}} />');
   });
 
+  test("shows what a story renders, not its decorators' templates", () => {
+    using fix = tempFixture({
+      'test.stories.gts': `
+import { RenderStory } from 'ember-storybook';
+import preview from '../.storybook/preview';
+import { Greeting } from './greeting.gts';
+const meta = preview.meta({
+  component: Greeting,
+  render: (args) => <template><Greeting /></template>
+});
+export const Own = meta.story({
+  decorators: [(Story) => <template><div><RenderStory @story={{Story}} /></div></template>],
+  render: (args) => <template><Greeting @name={{args.name}} /></template>
+});
+export const Inherited = meta.story({
+  decorators: [(Story) => <template><div><RenderStory @story={{Story}} /></div></template>]
+});
+export const Extended = Own.extend({
+  decorators: [(Story) => <template><div><RenderStory @story={{Story}} /></div></template>]
+});
+`.trim()
+    });
+
+    const result = parseStoryFile(path.join(fix.base, 'test.stories.gts')) as StoryFile;
+
+    expect(findStory(result.stories, 'Own')?.inlineTemplate).toBe(
+      '<Greeting @name={{args.name}} />'
+    );
+    expect(findStory(result.stories, 'Inherited')?.inlineTemplate).toBe('<Greeting />');
+    expect(findStory(result.stories, 'Extended')?.inlineTemplate).toBe(
+      '<Greeting @name={{args.name}} />'
+    );
+  });
+
   test('handles stories without inline template', () => {
     using fix = tempFixture({
       'test.stories.gts': `

@@ -1,8 +1,6 @@
 // Template source for "Show code" and the components manifest. Pure, so the
 // node side can use it as well as the docs decorator.
-import { unwrapBlockParamsShallow } from './block-params';
-
-import type { BlockInfo, ComponentSignature } from 'ember-docgen';
+import type { ComponentSignature } from 'ember-docgen';
 import type { Args, ArgTypes } from 'storybook/internal/types';
 
 // A Handlebars string literal, which a template renders as the text it holds.
@@ -39,54 +37,6 @@ export function toArgument(key: string, value: unknown, argTypes: ArgTypes): str
 
   // A value it can't print, like a `fn()` spy, stays a binding if it's known.
   return Object.hasOwn(argTypes, key) ? `@${key}={{@${key}}}` : undefined;
-}
-
-function generateBlockContent(blockInfo: BlockInfo): string {
-  if (blockInfo.params.length === 0) {
-    return '...';
-  }
-
-  const paramNames = unwrapBlockParamsShallow(blockInfo.params)
-    .map((p) => p.name)
-    .join(', ');
-
-  return `{{yield ${paramNames}}}`;
-}
-
-export function generateBlockSourceCode(
-  sig: ComponentSignature,
-  args: Args,
-  indent: string
-): string {
-  const blockNames = Object.keys(sig.blocks);
-
-  if (blockNames.length === 0) return '';
-
-  const blocks: string[] = [];
-
-  for (const blockName of blockNames) {
-    const blockInfo = sig.blocks[blockName];
-    const arg = (args as Record<string, unknown>)[blockName];
-
-    if (arg === undefined && blockInfo.params.length === 0) {
-      continue;
-    }
-
-    const params = unwrapBlockParamsShallow(blockInfo.params)
-      .map((p) => p.name)
-      .join(' ');
-    const slotBindings = params ? ` as |${params}|` : '';
-
-    const content = generateBlockContent(blockInfo);
-
-    if (blockName === 'default' && !slotBindings) {
-      blocks.push(content);
-    } else {
-      blocks.push(`${indent}  <:${blockName}${slotBindings}>${content}</:${blockName}>`);
-    }
-  }
-
-  return blocks.join('\n');
 }
 
 // Where the mustache starting at `start` ends, past any `}}` in its strings.
@@ -230,17 +180,17 @@ export function resolveTemplateArgs(
 
 // Whether the component takes `key` as an argument. A story's argTypes can add
 // args that only serve the story. A signature that lists none may be one that
-// can't be read, so then every arg counts.
+// can't be read, so then every arg counts but one named after a block.
 function takesArg(sig: ComponentSignature | undefined, key: string): boolean {
-  if (!sig) return true;
-  if (Object.hasOwn(sig.blocks, key)) return false;
+  if (!sig || Object.hasOwn(sig.args, key)) return true;
 
-  return Object.keys(sig.args).length === 0 || Object.hasOwn(sig.args, key);
+  return Object.keys(sig.args).length === 0 && !Object.hasOwn(sig.blocks, key);
 }
 
 /**
  * An invocation of the component with the given args, for a story without its
- * own template: only the args the component's signature says it takes.
+ * own template: only the args the component's signature says it takes. Such a
+ * story fills no blocks, so neither does this.
  */
 export function componentSource(
   name: string,
@@ -253,25 +203,13 @@ export function componentSource(
     .map(([k, v]) => toArgument(k, v, argTypes))
     .filter(Boolean);
 
-  const blockCode = sig ? generateBlockSourceCode(sig, args, '') : '';
-
-  const propsStr = propsArray.join(' ');
-
-  if (!blockCode) {
-    if (propsArray.length === 0) {
-      return `<${name} />`;
-    }
-
-    if (propsArray.length > 3) {
-      return `<${name}\n  ${propsArray.join('\n  ')}\n/>`;
-    }
-
-    return `<${name} ${propsStr} />`;
-  }
-
   if (propsArray.length === 0) {
-    return `<${name}>\n${blockCode}\n</${name}>`;
+    return `<${name} />`;
   }
 
-  return `<${name} ${propsStr}>\n${blockCode}\n</${name}>`;
+  if (propsArray.length > 3) {
+    return `<${name}\n  ${propsArray.join('\n  ')}\n/>`;
+  }
+
+  return `<${name} ${propsArray.join(' ')} />`;
 }

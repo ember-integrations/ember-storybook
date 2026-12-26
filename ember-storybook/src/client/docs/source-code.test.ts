@@ -2,7 +2,7 @@
 import { _preprocess, precompile } from 'ember-source/ember-template-compiler/index.js';
 import { describe, expect, test, vi } from 'vitest';
 
-import { componentSource, generateBlockSourceCode, resolveTemplateArgs } from './source-code';
+import { componentSource, resolveTemplateArgs } from './source-code';
 
 import type { ComponentSignature } from 'ember-docgen';
 
@@ -157,6 +157,23 @@ describe('componentSource', () => {
     );
   });
 
+  test('fills no block, as the story passes only args', () => {
+    const list: ComponentSignature = {
+      ...takingArgs(['label', 'icon']),
+      blocks: {
+        default: { params: [{ name: 'item', type: 'string', description: '' }], description: '' },
+        icon: { params: [], description: '' }
+      }
+    };
+
+    expect(componentSource('List', list, { label: 'Fruit', icon: 'apple' }, {})).toBe(
+      '<List @label="Fruit" @icon="apple" />'
+    );
+    expect(componentSource('List', { ...list, args: {} }, { label: 'Fruit', icon: 'a' }, {})).toBe(
+      '<List @label="Fruit" />'
+    );
+  });
+
   test('leaves out an unset arg', () => {
     expect(
       componentSource(
@@ -168,27 +185,6 @@ describe('componentSource', () => {
         }
       )
     ).toBe('<Button @label="Save" />');
-  });
-});
-
-describe('generateBlockSourceCode', () => {
-  test('binds the entries of a yielded hash with name and type keys', () => {
-    const signature = {
-      args: {},
-      blocks: {
-        default: {
-          params: [
-            { name: { name: 'name', type: 'string' }, type: { name: 'type', type: 'string' } }
-          ]
-        }
-      },
-      element: undefined,
-      style: { customProperties: {}, parts: {} }
-    } as unknown as ComponentSignature;
-
-    expect(generateBlockSourceCode(signature, {}, '')).toBe(
-      '  <:default as |name type|>{{yield name, type}}</:default>'
-    );
   });
 });
 
