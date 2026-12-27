@@ -140,7 +140,14 @@ export function metaContributor(api: ContributorAPI): Plugin {
   }
 
   function syncStory(storyPath: string) {
-    const data = computeDataForStory(storyPath, warned);
+    let data;
+
+    try {
+      data = computeDataForStory(storyPath, warned);
+    } catch {
+      // A syntax error, which Vite reports. Keep what it documented until it's fixed.
+      return;
+    }
 
     // It may document less than before, or nothing.
     forget(storyPath);

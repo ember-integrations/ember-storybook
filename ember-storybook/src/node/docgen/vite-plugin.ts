@@ -102,20 +102,17 @@ export function signaturesContributor(api: ContributorAPI): Plugin {
     state.storyToRef = next;
   }
 
-  async function processStoryAdd(storyFile: string) {
-    const ref = resolveComponentRef(storyFile);
-
-    if (!ref) return;
-
-    state.storyToRef.set(storyFile, ref);
-
-    if (addSignatures(await extractMissing(state.signatures, ref.paths))) contributeState();
-  }
-
   async function processStoryChange(storyFile: string) {
-    state.storyToRef.delete(storyFile);
+    let ref;
 
-    const ref = resolveComponentRef(storyFile);
+    try {
+      ref = resolveComponentRef(storyFile);
+    } catch {
+      // A syntax error, which Vite reports. Keep its components until it's fixed.
+      return;
+    }
+
+    state.storyToRef.delete(storyFile);
 
     if (!ref) return;
 
@@ -157,7 +154,7 @@ export function signaturesContributor(api: ContributorAPI): Plugin {
     configureServer(server) {
       server.watcher.on('add', (changedFile) => {
         if (isStoryFile(changedFile)) {
-          void processStoryAdd(changedFile);
+          void processStoryChange(changedFile);
         } else if (isComponentFile(changedFile)) {
           void processComponentChange(changedFile);
         }

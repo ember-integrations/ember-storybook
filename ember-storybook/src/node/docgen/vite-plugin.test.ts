@@ -116,6 +116,21 @@ describe('signaturesContributor', () => {
     expect(vi.mocked(runTypeDoc).mock.calls.at(-1)).toEqual([[file('b.gts')]]);
   });
 
+  test('extracts again once a story with a syntax error is fixed', async () => {
+    const { watcher, contributed } = await started();
+
+    writeFileSync(storyFile, story(', :'), 'utf8');
+    watcher.emit('change', storyFile);
+    await settle();
+
+    writeFileSync(storyFile, story(', subcomponents: { B }'), 'utf8');
+    watcher.emit('change', storyFile);
+
+    await vi.waitFor(() => {
+      expect(contributed()).toContain(path.relative(base, file('b.gts')));
+    });
+  });
+
   test('merges what it extracted into the state as it is by then', async () => {
     const { watcher, contribute } = await started();
     const pending = Promise.withResolvers<undefined>();
