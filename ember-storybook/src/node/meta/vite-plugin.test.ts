@@ -104,6 +104,21 @@ describe('metaContributor', () => {
     expect(Object.keys(components())).not.toContain(file('bare.stories.gts'));
   });
 
+  test('keeps what a story documents until its syntax error is fixed', async () => {
+    const { watcher, components } = await started();
+    const before = components()[file('watch.stories.gts')];
+
+    writeFileSync(file('watch.stories.gts'), story('{ component: M, : }'), 'utf8');
+    watcher.emit('change', file('watch.stories.gts'));
+
+    expect(components()[file('watch.stories.gts')]).toEqual(before);
+
+    writeFileSync(file('watch.stories.gts'), story('{ component: L }'), 'utf8');
+    watcher.emit('change', file('watch.stories.gts'));
+
+    expect(components()[file('watch.stories.gts')].signatureName).toBe('Link');
+  });
+
   test('warns once about subcomponents it cannot read', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
 
