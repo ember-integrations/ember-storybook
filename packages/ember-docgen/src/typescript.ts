@@ -178,7 +178,8 @@ function resolveKnownModules(
     fileExists: ts.sys.fileExists,
     readFile: ts.sys.readFile,
     directoryExists: ts.sys.directoryExists,
-    getDirectories: ts.sys.getDirectories
+    getDirectories: ts.sys.getDirectories,
+    realpath: ts.sys.realpath
   };
 
   const resolve = (specifier: string): string | undefined =>

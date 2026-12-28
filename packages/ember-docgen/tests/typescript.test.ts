@@ -1,4 +1,4 @@
-import { rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, test } from 'vitest';
@@ -1417,6 +1417,82 @@ export const MenuItem = {} as unknown as TOC<{
         }
       });
     });
+  });
+});
+
+describe('packages installed by pnpm', () => {
+  const STORE = 'node_modules/.pnpm';
+
+  /** `ui` in the store, with a dependency of its own that the app doesn't have. */
+  function pnpmFixture(files: Record<string, string>) {
+    const fix = fixture({
+      [`../${STORE}/ui@1.0.0/node_modules/ui/package.json`]: '{ "name": "ui", "types": "index.d.ts" }',
+      [`../${STORE}/floating@1.0.0/node_modules/floating/package.json`]:
+        '{ "name": "floating", "types": "index.d.ts" }',
+      [`../${STORE}/floating@1.0.0/node_modules/floating/index.d.ts`]:
+        "export type Placement = 'top' | 'bottom';",
+      ...files
+    });
+
+    for (const [name, link] of [
+      ['ui', 'node_modules/ui'],
+      ['floating', `${STORE}/ui@1.0.0/node_modules/floating`]
+    ]) {
+      symlinkSync(
+        path.join(fix.base, STORE, `${name}@1.0.0`, 'node_modules', name),
+        path.join(fix.base, link),
+        'junction'
+      );
+    }
+
+    return fix;
+  }
+
+  const placement = { type: { category: 'enum', options: ['top', 'bottom'] } };
+
+  test("reads types that a package's own dependencies declare", async () => {
+    using fix = pnpmFixture({
+      [`../${STORE}/ui@1.0.0/node_modules/ui/index.d.ts`]: "export type { Placement } from 'floating';",
+      'popover.gts': `
+import type { TOC } from '@ember/component/template-only';
+import type { Placement } from 'ui';
+
+export const Popover = {} as unknown as TOC<{ Args: { placement?: Placement } }>;
+`.trim()
+    });
+    const sigs = await parseSignatures([path.join(fix.base, 'app/popover.gts')], {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+
+    expect(sigs['app/popover.gts'].Popover.args).toMatchObject({ placement });
+  });
+
+  test("reads a package's template once, with types of its own dependencies", async () => {
+    using fix = pnpmFixture({
+      [`../${STORE}/ui@1.0.0/node_modules/ui/index.d.ts`]: "export { Tab } from './tab.gts';",
+      [`../${STORE}/ui@1.0.0/node_modules/ui/tab.gts`]: `
+import type { TOC } from '@ember/component/template-only';
+import type { Placement } from 'floating';
+
+export const Tab = {} as unknown as TOC<{ Args: { placement?: Placement } }>;
+`.trim(),
+      'tabs.gts': `
+import type { TOC } from '@ember/component/template-only';
+import { Tab } from 'ui/tab.gts';
+import { Tab as SameTab } from 'ui';
+
+export const Tabs = {} as unknown as TOC<{
+  Blocks: { default: [Tab: typeof Tab, SameTab: typeof SameTab] };
+}>;
+`.trim()
+    });
+    const sigs = await parseSignatures([path.join(fix.base, 'app/tabs.gts')], {
+      tsconfigFile: path.join(fix.base, 'tsconfig.json')
+    });
+    const { 'app/tabs.gts': tabs, ...others } = sigs;
+
+    expect(Object.keys(tabs)).toEqual(['Tabs']);
+    expect(Object.values(others)).toMatchObject([{ Tab: { args: { placement } } }]);
   });
 });
 
