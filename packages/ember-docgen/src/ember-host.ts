@@ -37,6 +37,15 @@ function resolveEmberTemplateImport(
   return undefined;
 }
 
+/** The real path of a file, whose name is a virtual one for a template. */
+function realPath(host: TS.CompilerHost, fileName: string): string {
+  if (isEmberTemplateWithAppendix(fileName)) {
+    return virtualPath(realPath(host, originalPath(fileName)));
+  }
+
+  return host.realpath?.(fileName) ?? fileName;
+}
+
 /**
  * An Ember-aware compiler host owned by docgen: layers `.gts`/`.gjs`
  * module resolution on top of {@link createEmberHost}, so cross-file
@@ -78,7 +87,9 @@ export function createDocgenHost(host: TS.CompilerHost, ts: typeof TS): TS.Compi
                 readFile: (fileName) => target.readFile?.(fileName),
                 directoryExists: (directoryName) =>
                   target.directoryExists?.(directoryName) ?? false,
-                getDirectories: (directoryName) => target.getDirectories?.(directoryName) ?? []
+                getDirectories: (directoryName) => target.getDirectories?.(directoryName) ?? [],
+                // pnpm puts a package's dependencies beside its real folder.
+                realpath: (fileName) => realPath(target, fileName)
               }
             ).resolvedModule;
           });
