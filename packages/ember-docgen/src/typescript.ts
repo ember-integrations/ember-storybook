@@ -438,7 +438,13 @@ function buildArgTypeInfo(input: TS.Type, ctx: ExtractContext, depth = 0): ArgTy
     }
   }
 
-  const raw = ctx.checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation);
+  // An alias's name (`Size`, `SortFn`) says nothing of its values or parameters
+  const hidesValues = (type.flags & ts.TypeFlags.Union) !== 0 || isCallable(type);
+  const raw = ctx.checker.typeToString(
+    type,
+    undefined,
+    ts.TypeFormatFlags.NoTruncation | (hidesValues ? ts.TypeFormatFlags.InTypeAlias : 0)
+  );
 
   if ((type.flags & ts.TypeFlags.StringLike) !== 0) {
     return { category: 'string', raw };

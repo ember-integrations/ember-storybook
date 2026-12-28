@@ -1337,6 +1337,39 @@ export const Option = {} as unknown as TOC<{
       });
     });
 
+    test('writes out aliases of unions and functions, but names objects', async () => {
+      const args = await argsOf(`
+import type { TOC } from '@ember/component/template-only';
+
+type Size = 'sm' | 'md';
+type Level = 0 | 1;
+type SortFn = (a: string, b: string) => number;
+interface Item {
+  id: string;
+}
+type Value = Item | Item[];
+
+export const Option = {} as unknown as TOC<{
+  Args: {
+    size?: Size;
+    level?: Level | null;
+    sort: SortFn;
+    item: Item;
+    value: Value;
+  };
+}>;
+`);
+
+      expect(args.size.type).toMatchObject({ category: 'enum', raw: '"sm" | "md"' });
+      expect(args.level.type).toMatchObject({ raw: '0 | 1' });
+      expect(args.sort.type).toMatchObject({
+        category: 'function',
+        raw: '(a: string, b: string) => number'
+      });
+      expect(args.item.type).toMatchObject({ category: 'object', raw: 'Item' });
+      expect(args.value.type).toMatchObject({ raw: 'Item | Item[]' });
+    });
+
     test('unfolds an intersection of object types', async () => {
       const args = await argsOf(`
 import type { TOC } from '@ember/component/template-only';
